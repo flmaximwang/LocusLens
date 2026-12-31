@@ -181,3 +181,7 @@ SVG source: `examples/gfp_demo.svg`
 ```bash
 uv run pytest
 ```
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

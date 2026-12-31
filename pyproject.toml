@@ -3,6 +3,8 @@ name = "locuslens"
 version = "0.4.0"
 description = "Publication-quality linear DNA feature maps with recursive local zoom and sequence display."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "biopython>=1.81",
