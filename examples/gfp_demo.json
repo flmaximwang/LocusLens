@@ -1,0 +1,41 @@
+{
+  "title": "Aequorea victoria GFP (UniProt P42212) — Recursive Protein Zoom",
+  "width": 16,
+  "font_size": 8.2,
+  "max_label_chars": 18,
+  "dedupe": true,
+  "show_sequence": "auto",
+  "levels": [
+    {
+      "start": 1,
+      "end": 238,
+      "label": "Full GFP",
+      "show_sequence": false
+    },
+    {
+      "start": 40,
+      "end": 118,
+      "label": "Central alpha-helix & catalytic R96",
+      "max_length_fraction": 0.95,
+      "show_sequence": "auto"
+    },
+    {
+      "start": 54,
+      "end": 82,
+      "label": "Chromophore SYG (65-67)",
+      "max_length_fraction": 0.95,
+      "show_sequence": true
+    }
+  ],
+  "colors": {
+    "Domain": "#0284c7",
+    "Strand": "#0891b2",
+    "Helix": "#059669",
+    "Site": "#dc2626",
+    "Active_site": "#e11d48",
+    "Region": "#64748b"
+  },
+  "label_colors": {
+    "Chromophore (SYG)": "#b91c1c"
+  }
+}

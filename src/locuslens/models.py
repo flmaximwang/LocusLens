@@ -6,7 +6,7 @@ from typing import Any, Iterable
 
 @dataclass(frozen=True)
 class Feature:
-    """A single annotated DNA feature using 1-based inclusive coordinates."""
+    """A single annotated sequence feature using 1-based inclusive coordinates."""
 
     start: int
     end: int
@@ -21,6 +21,17 @@ class Feature:
         return max(0, self.end - self.start + 1)
 
 
+def normalize_molecule_type(value: str | None) -> str:
+    if value is None:
+        return "dna"
+    lower = str(value).strip().lower()
+    if lower in ("dna", "rna", "nucl", "nucleotide", "nucleic", "ss-dna", "ds-dna"):
+        return "dna"
+    if lower in ("protein", "prot", "aa", "peptide", "polypeptide"):
+        return "protein"
+    raise ValueError(f"Unsupported molecule_type: {value!r} (expected 'dna' or 'protein')")
+
+
 class FeatureCollection(list[Feature]):
     """A list of Feature objects carrying source sequence metadata."""
 
@@ -33,6 +44,7 @@ class FeatureCollection(list[Feature]):
         description: str = "",
         topology: str = "linear",
         sequence: str = "",
+        molecule_type: str = "dna",
     ) -> None:
         super().__init__(features)
         if length is None:
@@ -42,6 +54,15 @@ class FeatureCollection(list[Feature]):
         self.description = description
         self.topology = topology
         self.sequence = sequence
+        self.molecule_type = normalize_molecule_type(molecule_type)
+
+    @property
+    def is_protein(self) -> bool:
+        return self.molecule_type == "protein"
+
+    @property
+    def unit_label(self) -> str:
+        return "aa" if self.is_protein else "bp"
 
 
 @dataclass(frozen=True)
@@ -93,6 +114,9 @@ class Config:
     sequence_threshold_bp: int | None = None
     show_translation: bool | None = None
     dedupe: bool | str = True
+    molecule_type: str | None = None
+    features: tuple[Feature, ...] = ()
+    features_by_record: dict[str, tuple[Feature, ...]] = field(default_factory=dict)
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
@@ -204,6 +228,15 @@ class PanelLayout:
     sequence_nt_y: float = 0.0
     translation_tracks: list[TranslationTrack] = field(default_factory=list)
     deduped_count: int = 0
+    molecule_type: str = "dna"
+
+    @property
+    def is_protein(self) -> bool:
+        return self.molecule_type == "protein"
+
+    @property
+    def unit_label(self) -> str:
+        return "aa" if self.is_protein else "bp"
 
     def bp_to_x(self, bp: float) -> float:
         span = max(1.0, float(self.x_end - self.x_start + 1))

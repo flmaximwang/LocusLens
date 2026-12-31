@@ -30,6 +30,26 @@ DEFAULT_TYPE_COLORS: dict[str, str] = {
     "mobile_element": "#ea580c",
     "repeat_region": "#ca8a04",
     "source": "#94a3b8",
+    # Protein / GenPept feature types
+    "Protein": "#0284c7",
+    "Region": "#0891b2",
+    "Domain": "#2563eb",
+    "Site": "#dc2626",
+    "Active_site": "#e11d48",
+    "Binding": "#db2777",
+    "Motif": "#d97706",
+    "Signal": "#7c3aed",
+    "Propeptide": "#8b5cf6",
+    "Chain": "#0284c7",
+    "Transmembrane": "#059669",
+    "Helix": "#10b981",
+    "Strand": "#14b8a6",
+    "Coil": "#64748b",
+    "Disulfide": "#ca8a04",
+    "Bond": "#ca8a04",
+    "Mod_res": "#9333ea",
+    "Variant": "#ea580c",
+    "Repeat": "#ca8a04",
 }
 
 

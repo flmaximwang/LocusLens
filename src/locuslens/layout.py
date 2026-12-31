@@ -545,10 +545,20 @@ def layout_panel(
     below_total_h = sum(below_row_heights) + max(0, below_row_count - 1) * label_gap_y
 
     # Sequence & optional CDS translation band below baseline_y, above below-label rows.
+    molecule_type = (
+        config.molecule_type
+        if config.molecule_type is not None
+        else (features.molecule_type if isinstance(features, FeatureCollection) else "dna")
+    )
+    is_protein = molecule_type == "protein"
+    unit_label = "aa" if is_protein else "bp"
+
     full_seq = features.sequence if isinstance(features, FeatureCollection) else ""
     seq_shown = should_show_sequence(config, level, plot_width, bool(full_seq))
     raw_trans_pref = level.show_translation if level.show_translation is not None else config.show_translation
-    show_trans = bool(raw_trans_pref) if raw_trans_pref is not None else seq_shown
+    # In protein mode the sequence track is already amino acids; never translate CDS as DNA codons
+    # or duplicate amino-acid translation rows from protein GenBank CDS/translation qualifiers.
+    show_trans = False if is_protein else (bool(raw_trans_pref) if raw_trans_pref is not None else seq_shown)
 
     seq_mode = "none"
     seq_slice = ""
@@ -749,7 +759,7 @@ def layout_panel(
         nz_end = min(next_zoom.end, level.end)
         if nz_start <= nz_end:
             next_zoom_range = (nz_start, nz_end)
-            next_zoom_label = next_zoom.label or f"{nz_start}-{nz_end} bp"
+            next_zoom_label = next_zoom.label or f"{nz_start}-{nz_end} {unit_label}"
             zx0 = bp_to_x(nz_start)
             zx1 = bp_end_to_x(nz_end)
             if zx1 - zx0 < 0.04:
@@ -786,6 +796,7 @@ def layout_panel(
         sequence_nt_y=sequence_nt_y,
         translation_tracks=placed_trans_tracks,
         deduped_count=deduped_count,
+        molecule_type=molecule_type,
     )
     assert_no_overlaps(layout)
     return layout

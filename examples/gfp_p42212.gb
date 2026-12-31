@@ -1,0 +1,56 @@
+LOCUS       GFP_AEQVI                238 aa            linear   UNK 01-JAN-1980
+DEFINITION  GFP_AEQVI (protein, 238 aa).
+ACCESSION   GFP_AEQVI
+VERSION     GFP_AEQVI
+KEYWORDS    .
+SOURCE      .
+  ORGANISM  .
+            .
+FEATURES             Location/Qualifiers
+     source          1..238
+                     /mol_type="protein"
+     Region          1..10
+                     /label="N-terminal cap"
+     Domain          11..227
+                     /label="Beta-barrel core"
+     Strand          11..22
+                     /label="Beta-strand 1"
+     Strand          25..36
+                     /label="Beta-strand 2"
+     Strand          41..49
+                     /label="Beta-strand 3"
+     Helix           56..72
+                     /label="Central helix"
+     Site            65..67
+                     /label="Chromophore (SYG)"
+                     /note="Ser65-Tyr66-Gly67 chromophore"
+     Strand          91..101
+                     /label="Beta-strand 4"
+     Active_site     96
+                     /label="Arg96"
+                     /note="Catalytic Arg96"
+     Strand          105..116
+                     /label="Beta-strand 5"
+     Strand          118..128
+                     /label="Beta-strand 6"
+     Strand          146..154
+                     /label="Beta-strand 7"
+     Strand          160..170
+                     /label="Beta-strand 8"
+     Strand          176..188
+                     /label="Beta-strand 9"
+     Strand          199..208
+                     /label="Beta-strand 10"
+     Strand          216..227
+                     /label="Beta-strand 11"
+     Active_site     222
+                     /label="Glu222"
+                     /note="Catalytic Glu222"
+     Region          229..238
+                     /label="C-terminal tail"
+ORIGIN
+        1 mskgeelftg vvpilveldg dvnghkfsvs gegegdatyg kltlkfictt gklpvpwptl
+       61 vttfsygvqc fsrypdhmkq hdffksampe gyvqertiff kddgnyktra evkfegdtlv
+      121 nrielkgidf kedgnilghk leynynshnv yimadkqkng ikvnfkirhn iedgsvqlad
+      181 hyqqntpigd gpvllpdnhy lstqsalskd pnekrdhmvl lefvtaagit hgmdelyk
+//

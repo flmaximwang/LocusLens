@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+import re
 from pathlib import Path
 from typing import Sequence
 
@@ -12,8 +14,9 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import FancyBboxPatch, Polygon, Rectangle
 
-from .config import config_from_dict, load_config
-from .genbank import features_from_genbank
+from .config import config_from_dict, load_config, parse_feature_entries
+from .convert import _load_features_data
+from .genbank import features_from_file, load_records
 from .layout import layout_panel
 from .models import (
     Config,
@@ -35,6 +38,42 @@ _BASE_COLORS = {
     "T": "#b91c1c",
     "G": "#b45309",
     "C": "#1d4ed8",
+}
+_AA_COLORS = {
+    # Hydrophobic aliphatic
+    "A": "#b45309",
+    "V": "#b45309",
+    "I": "#b45309",
+    "L": "#b45309",
+    "M": "#b45309",
+    # Aromatic
+    "F": "#7c3aed",
+    "W": "#7c3aed",
+    "Y": "#7c3aed",
+    # Positively charged
+    "K": "#1d4ed8",
+    "R": "#1d4ed8",
+    "H": "#2563eb",
+    # Negatively charged
+    "D": "#b91c1c",
+    "E": "#b91c1c",
+    # Polar uncharged
+    "S": "#15803d",
+    "T": "#15803d",
+    "N": "#15803d",
+    "Q": "#15803d",
+    # Special structural
+    "C": "#0f766e",
+    "G": "#475569",
+    "P": "#c2410c",
+    # Ambiguous / non-standard / stop
+    "B": "#64748b",
+    "Z": "#64748b",
+    "X": "#64748b",
+    "J": "#64748b",
+    "U": "#0f766e",
+    "O": "#1d4ed8",
+    "*": "#dc2626",
 }
 _SVG_RC = {
     "svg.hashsalt": "locuslens",
@@ -252,7 +291,7 @@ def _draw_feature(ax: plt.Axes, pf: PlacedFeature) -> None:
     ftype = pf.feature.feature_type.lower()
     if ftype == "cds":
         _draw_arrow_poly(ax, pf, lw=0.9)
-    elif ftype in ("signal_peptide", "sig_peptide", "transit_peptide"):
+    elif ftype in ("signal_peptide", "sig_peptide", "transit_peptide", "signal", "propeptide"):
         _draw_arrow_poly(ax, pf, hatch="///", lw=0.85)
     elif ftype == "promoter":
         _draw_promoter(ax, pf)
@@ -260,7 +299,7 @@ def _draw_feature(ax: plt.Axes, pf: PlacedFeature) -> None:
         _draw_terminator(ax, pf)
     elif ftype == "rep_origin":
         _draw_rep_origin(ax, pf)
-    elif ftype in ("protein_bind", "misc_binding", "primer_bind"):
+    elif ftype in ("protein_bind", "misc_binding", "primer_bind", "site", "active_site", "binding"):
         _draw_protein_bind(ax, pf)
     elif ftype == "rbs":
         _draw_rbs(ax, pf)
@@ -351,6 +390,7 @@ def _draw_sequence_band(ax: plt.Axes, layout: PanelLayout, config: Config) -> No
         bp_w = layout.plot_width / span
         nt_fs = max(4.8, min(7.6, bp_w * 72.0 * 0.92))
         y_nt = layout.sequence_nt_y
+        char_colors = _AA_COLORS if layout.is_protein else _BASE_COLORS
         for idx, base in enumerate(layout.sequence_slice):
             bp = layout.x_start + idx
             cx = (bp - layout.x_start + 0.5) / span * layout.plot_width
@@ -362,7 +402,8 @@ def _draw_sequence_band(ax: plt.Axes, layout: PanelLayout, config: Config) -> No
                 va="center",
                 fontsize=nt_fs,
                 fontfamily="DejaVu Sans Mono",
-                color=_BASE_COLORS.get(base, "#475569"),
+                fontweight="bold" if layout.is_protein else "normal",
+                color=char_colors.get(base, "#475569"),
                 zorder=3.5,
             )
         for tr in layout.translation_tracks:
@@ -498,7 +539,7 @@ def _draw_panel(ax: plt.Axes, layout: PanelLayout, config: Config) -> None:
         ax.text(
             layout.plot_width,
             tick_y + 0.03,
-            f"bp  ({layout.level.span:,} bp window)",
+            f"{layout.unit_label}  ({layout.level.span:,} {layout.unit_label} window)",
             ha="right",
             va="bottom",
             fontsize=max(6.2, config.font_size - 1.8),
@@ -511,7 +552,7 @@ def _draw_panel(ax: plt.Axes, layout: PanelLayout, config: Config) -> None:
         header_parts.append(layout.level.label)
     else:
         header_parts.append(f"Panel {layout.index + 1}")
-    header_parts.append(f"{layout.x_start:,}–{layout.x_end:,} bp")
+    header_parts.append(f"{layout.x_start:,}–{layout.x_end:,} {layout.unit_label}")
     ax.text(
         0.0,
         layout.panel_height - 0.06,
@@ -543,8 +584,75 @@ def _resolve_levels(features: Sequence[Feature], config: Config) -> tuple[ZoomLe
     return (ZoomLevel(start=1, end=seq_len, label=name),)
 
 
+def merge_features_for_record(
+    features: Sequence[Feature],
+    config: Config,
+    *,
+    extra_features_path: str | Path | None = None,
+) -> FeatureCollection | list[Feature]:
+    """Merge record features with any features supplied in config or an external manifest file."""
+    rec_name = features.name if isinstance(features, FeatureCollection) else ""
+    seq_len = features.length if isinstance(features, FeatureCollection) else 0
+
+    added: list[Feature] = []
+    if config.features:
+        added.extend(config.features)
+    if config.features_by_record and rec_name:
+        if rec_name in config.features_by_record:
+            added.extend(config.features_by_record[rec_name])
+        else:
+            low = rec_name.lower()
+            for key, entries in config.features_by_record.items():
+                if key.lower() == low:
+                    added.extend(entries)
+                    break
+
+    if extra_features_path is not None:
+        flat_raw, by_rec_raw = _load_features_data(extra_features_path)
+        if flat_raw:
+            added.extend(parse_feature_entries(flat_raw))
+        if by_rec_raw and rec_name:
+            if rec_name in by_rec_raw:
+                added.extend(parse_feature_entries(by_rec_raw[rec_name]))
+            else:
+                low = rec_name.lower()
+                for key, entries in by_rec_raw.items():
+                    if key.lower() == low:
+                        added.extend(parse_feature_entries(entries))
+                        break
+
+    if seq_len > 0:
+        for feat in added:
+            if feat.end > seq_len:
+                raise ValueError(
+                    f"Feature {feat.label!r} coordinates {feat.start}..{feat.end} exceed "
+                    f"sequence length {seq_len} for {rec_name or 'sequence'}."
+                )
+
+    if not added and config.molecule_type is None:
+        return list(features) if not isinstance(features, FeatureCollection) else features
+
+    combined = [*features, *added]
+    if isinstance(features, FeatureCollection):
+        return FeatureCollection(
+            combined,
+            length=features.length,
+            name=features.name,
+            description=features.description,
+            topology=features.topology,
+            sequence=features.sequence,
+            molecule_type=config.molecule_type or features.molecule_type,
+        )
+    return combined
+
+
+def _sanitize_filename(name: str, fallback: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", name.strip()).strip("._")
+    return cleaned or fallback
+
+
 def render(features: Sequence[Feature], config: Config | dict | None = None) -> Figure:
-    """Render DNA features with recursive local zoom into a Matplotlib Figure."""
+    """Render DNA or protein features with recursive local zoom into a Matplotlib Figure."""
     if config is None:
         cfg = Config()
     elif isinstance(config, Config):
@@ -552,6 +660,7 @@ def render(features: Sequence[Feature], config: Config | dict | None = None) -> 
     else:
         cfg = config_from_dict(config)
 
+    features = merge_features_for_record(features, cfg)
     levels = _resolve_levels(features, cfg)
     fig_width = max(6.0, cfg.width)
     left_margin = 0.55
@@ -701,16 +810,60 @@ def save_png(fig: Figure, path: str | Path, dpi: int = 200) -> Path:
 
 
 def plot(
-    genbank_path: str | Path,
+    input_path: str | Path,
     config_path: str | Path | None,
     out_path: str | Path,
     png: str | Path | None = None,
+    *,
+    record: str | int | None = None,
+    molecule_type: str | None = None,
+    features_path: str | Path | None = None,
 ) -> Path:
-    """Load a GenBank file and JSON config, render the map, and write SVG (and optional PNG)."""
-    features = features_from_genbank(genbank_path)
+    """Load a DNA or protein sequence file and JSON config, render the map, and write SVG (and optional PNG)."""
     config = load_config(config_path)
-    fig = render(features, config)
+    eff_mol = molecule_type if molecule_type is not None else config.molecule_type
+    features = features_from_file(input_path, record=record, molecule_type=eff_mol)
+    merged = merge_features_for_record(features, config, extra_features_path=features_path)
+    render_cfg = replace(config, features=(), features_by_record={})
+    fig = render(merged, render_cfg)
     svg_out = save_svg(fig, out_path)
     if png is not None:
         save_png(fig, png, dpi=config.dpi)
     return svg_out
+
+
+def plot_all(
+    input_path: str | Path,
+    config_path: str | Path | None,
+    out_dir: str | Path,
+    *,
+    png_dir: str | Path | None = None,
+    molecule_type: str | None = None,
+    features_path: str | Path | None = None,
+) -> list[Path]:
+    """Render every record in a single- or multi-record sequence file into ``out_dir``."""
+    config = load_config(config_path)
+    eff_mol = molecule_type if molecule_type is not None else config.molecule_type
+    records = load_records(input_path, molecule_type=eff_mol)
+    dest_dir = Path(out_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    png_dest = Path(png_dir) if png_dir is not None else None
+    if png_dest is not None:
+        png_dest.mkdir(parents=True, exist_ok=True)
+
+    render_cfg = replace(config, features=(), features_by_record={})
+    used_stems: dict[str, int] = {}
+    written: list[Path] = []
+    for idx, rec in enumerate(records, start=1):
+        base_stem = _sanitize_filename(rec.name, fallback=f"record_{idx}")
+        count = used_stems.get(base_stem, 0) + 1
+        used_stems[base_stem] = count
+        stem = base_stem if count == 1 else f"{base_stem}_{count}"
+
+        rec_features = merge_features_for_record(rec, config, extra_features_path=features_path)
+        fig = render(rec_features, render_cfg)
+        svg_path = save_svg(fig, dest_dir / f"{stem}.svg")
+        if png_dest is not None:
+            save_png(fig, png_dest / f"{stem}.png", dpi=config.dpi)
+        written.append(svg_path)
+    return written
