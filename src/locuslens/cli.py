@@ -7,26 +7,27 @@ from pathlib import Path
 from typing import Sequence
 
 from .config import load_config
-from .convert import dna_to_genbank
+from .convert import UnsupportedFormatError, convert
 from .genbank import features_from_genbank
 from .layout import dedupe_features
 from .render import render, save_png, save_svg
 
 
-def build_from_dna_parser() -> argparse.ArgumentParser:
+def build_convert_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="locuslens from-dna",
-        description="Convert a FASTA, SnapGene .dna, GenBank, plain-text file, or raw DNA sequence to GenBank.",
+        prog="locuslens convert",
+        description=(
+            "Convert between DNA sequence formats (.gb/.gbk/.genbank, .fa/.fasta/.fna/.fas, "
+            ".dna SnapGene input, .txt plain DNA, or a raw DNA string)."
+        ),
     )
     parser.add_argument(
         "input",
-        help="Path to FASTA/.dna/.gb/text file, or a raw DNA sequence string.",
+        help="Input sequence file (.gb/.gbk/.genbank, .fa/.fasta/.fna/.fas, .dna, .txt) or raw DNA string.",
     )
     parser.add_argument(
-        "--out",
-        "-o",
-        required=True,
-        help="Output GenBank (.gb) file path.",
+        "output",
+        help="Output sequence file (.gb/.gbk/.genbank, .fa/.fasta/.fna, .txt).",
     )
     topo = parser.add_mutually_exclusive_group()
     topo.add_argument(
@@ -34,23 +35,23 @@ def build_from_dna_parser() -> argparse.ArgumentParser:
         dest="circular",
         action="store_true",
         default=True,
-        help="Mark output plasmid as circular (default).",
+        help="Mark GenBank output as circular (default).",
     )
     topo.add_argument(
         "--linear",
         dest="circular",
         action="store_false",
-        help="Mark output sequence as linear.",
+        help="Mark GenBank output as linear.",
     )
     parser.add_argument(
         "--name",
         default=None,
-        help="Sequence/locus name for the output GenBank record.",
+        help="Sequence/locus name for the output record.",
     )
     parser.add_argument(
         "--features",
         default=None,
-        help="Optional JSON/YAML file of features (label, type, start, end, strand).",
+        help="Optional JSON/YAML file of features (label, type, start, end, strand) for GenBank output.",
     )
     parser.add_argument(
         "--length",
@@ -65,6 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="locuslens",
         description="Draw publication-quality linear DNA feature maps with recursive local zoom and sequence display.",
+        epilog="Subcommand: locuslens convert <in> <out> (run `locuslens convert --help` for format options).",
     )
     parser.add_argument(
         "genbank",
@@ -114,17 +116,20 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args_list = list(sys.argv[1:] if argv is None else argv)
-    if args_list and args_list[0] == "from-dna":
-        parser = build_from_dna_parser()
+    if args_list and args_list[0] == "convert":
+        parser = build_convert_parser()
         args = parser.parse_args(args_list[1:])
-        dna_to_genbank(
-            args.input,
-            args.out,
-            circular=args.circular,
-            name=args.name,
-            features=args.features,
-            length=args.length,
-        )
+        try:
+            convert(
+                args.input,
+                args.output,
+                circular=args.circular,
+                name=args.name,
+                features=args.features,
+                length=args.length,
+            )
+        except (UnsupportedFormatError, ValueError, FileNotFoundError, RuntimeError) as exc:
+            parser.exit(2, f"locuslens convert: error: {exc}\n")
         return 0
 
     parser = build_parser()

@@ -1,7 +1,7 @@
 """LocusLens: publication-quality linear DNA feature maps with recursive local zoom and sequence display."""
 
 from .config import config_from_dict, load_config, parse_levels
-from .convert import dna_to_genbank
+from .convert import UnsupportedFormatError, convert, dna_to_genbank
 from .genbank import features_from_genbank
 from .layout import (
     assert_no_overlaps,
@@ -36,9 +36,11 @@ __all__ = [
     "PlacedLabel",
     "Rect",
     "TranslationTrack",
+    "UnsupportedFormatError",
     "ZoomLevel",
     "assert_no_overlaps",
     "config_from_dict",
+    "convert",
     "dedupe_features",
     "dna_to_genbank",
     "features_from_genbank",

@@ -1,6 +1,6 @@
 # LocusLens
 
-Publication-quality **linear** DNA feature maps from GenBank (`.gb`) files and a JSON config, with **recursive local zoom**, **per-level visibility filters**, **feature de-duplication**, **automatic sequence/translation display**, and a built-in **DNA→GenBank converter**.
+Publication-quality **linear** DNA feature maps from GenBank (`.gb`) files and a JSON config, with **recursive local zoom**, **per-level visibility filters**, **feature de-duplication**, **automatic sequence/translation display**, and a built-in **DNA format converter**.
 
 ## Features
 
@@ -11,7 +11,7 @@ Publication-quality **linear** DNA feature maps from GenBank (`.gb`) files and a
 - **Recursive local zoom**: Stack 0..N zoom panels. Each panel highlights the next level's region with a bracket and dashed connectors down to the zoomed panel.
 - **Per-level feature visibility**: Filter features independently at each level using `hide_labels`, `only_labels`, `min_length_fraction`, and `max_length_fraction`.
 - **Per-level sequence & translation display**: Show aligned color-coded nucleotides (or wrapped monospace rows on medium windows) and CDS amino-acid translation rows via `show_sequence` (`true | false | "auto"`), `sequence_threshold_bp` (auto scales as `plot_width_in * 60 bp/in`), and `show_translation` / `show_protein`.
-- **Built-in DNA→GenBank converter**: Convert FASTA, SnapGene `.dna`, GenBank, plain-text files, or raw DNA sequences (with optional JSON/YAML features) directly into annotated `.gb` files via `locuslens from-dna` or `locuslens.dna_to_genbank()`.
+- **Built-in DNA format converter**: Convert between GenBank (`.gb`/`.gbk`/`.genbank`), FASTA (`.fa`/`.fasta`/`.fna`/`.fas` input, `.fa`/`.fasta`/`.fna` output), SnapGene `.dna` (input), plain DNA `.txt`, and raw DNA sequences (with optional JSON/YAML features for GenBank output) via `locuslens convert <in> <out>` or `locuslens.convert()`.
 - **Deterministic vector output**: Stable SVG output (no timestamps, fixed `svg.hashsalt`) plus optional PNG export.
 
 ## Installation
@@ -42,21 +42,30 @@ Options:
 - `--title`: Override figure title.
 - `--dedupe`: Override dedupe mode (`true`, `false`, `overlap`, `label`).
 
-### Convert DNA to GenBank
+### Convert between DNA formats
 
 ```bash
-locuslens from-dna plasmid.fasta --out plasmid.gb --circular --name my_plasmid --features features.json
-# or from a SnapGene .dna file or raw DNA string:
-locuslens from-dna ATGCGATCGATAA --out oligo.gb --linear --name test_oligo
+locuslens convert plasmid.fasta plasmid.gb --circular --name my_plasmid --features features.json
+# GenBank to FASTA or plain sequence:
+locuslens convert examples/pbr322.gb pbr322.fasta
+locuslens convert examples/pbr322.gb pbr322.txt
+# SnapGene .dna or raw DNA string to GenBank:
+locuslens convert plasmid.dna plasmid.gb
+locuslens convert ATGCGATCGATAA oligo.gb --linear --name test_oligo
 ```
+
+Format auto-detection:
+
+- **Supported inputs**: `.gb`, `.gbk`, `.genbank` (GenBank), `.fa`, `.fasta`, `.fna`, `.fas` (FASTA), `.dna` (SnapGene), `.txt` (plain DNA), or a raw DNA sequence string. Input format is detected from both extension and file content.
+- **Supported outputs**: `.gb`, `.gbk`, `.genbank` (GenBank, with features when present/provided), `.fa`, `.fasta`, `.fna` (FASTA), `.txt` (plain DNA sequence). Unsupported extensions (including `.dna`, which BioPython can read but cannot write) exit with a clear error listing supported formats.
 
 Options:
 
-- `input`: Path to FASTA / SnapGene `.dna` / `.gb` / plain-text file, or raw DNA sequence string.
-- `--out`, `-o`: Output GenBank (`.gb`) path (required).
-- `--circular` / `--linear`: Output topology (default `--circular`).
+- `input`: Positional input sequence path or raw DNA sequence string.
+- `output`: Positional output file path (format detected from extension).
+- `--circular` / `--linear`: GenBank output topology (default `--circular`).
 - `--name`: Record / locus name.
-- `--features`: Optional JSON or YAML file listing features (`label`, `type`, `start`, `end`, `strand`, 1-based inclusive).
+- `--features`: Optional JSON or YAML file listing features (`label`, `type`, `start`, `end`, `strand`, 1-based inclusive) for GenBank output.
 - `--length`: Optional target sequence length (pads with `N` or truncates).
 
 ## JSON Config
@@ -87,6 +96,7 @@ All keys are optional and fall back to sensible defaults:
 
 ```python
 from locuslens import (
+    convert,
     dedupe_features,
     dna_to_genbank,
     features_from_genbank,
@@ -96,7 +106,12 @@ from locuslens import (
     save_svg,
 )
 
-# Convert FASTA / SnapGene .dna / raw sequence to GenBank
+# Generic format converter (auto-detects input & output formats)
+convert("plasmid.fasta", "plasmid.gb", circular=True, name="my_plasmid", features="features.json")
+convert("examples/pbr322.gb", "pbr322.fasta")
+convert("examples/pbr322.gb", "pbr322.txt")
+
+# Direct DNA -> GenBank helper (preserved for compatibility)
 dna_to_genbank("plasmid.fasta", "plasmid.gb", circular=True, name="my_plasmid", features="features.json")
 
 # One-shot render helper
