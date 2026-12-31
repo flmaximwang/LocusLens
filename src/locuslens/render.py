@@ -17,7 +17,7 @@ from matplotlib.patches import FancyBboxPatch, Polygon, Rectangle
 from .config import config_from_dict, load_config, parse_feature_entries
 from .convert import _load_features_data
 from .genbank import features_from_file, load_records
-from .layout import layout_panel
+from .layout import _MONO_FONT_SIZE_PT, _SEQ_TEXT_X_IN, layout_panel
 from .models import (
     Config,
     Feature,
@@ -80,6 +80,7 @@ _SVG_RC = {
     "svg.fonttype": "none",
     "font.family": "DejaVu Sans",
 }
+_MONO_FONT_FAMILY = ["DejaVu Sans Mono", "monospace"]
 
 
 def _nice_tick_step(span: int, target_ticks: int = 8) -> int:
@@ -401,7 +402,7 @@ def _draw_sequence_band(ax: plt.Axes, layout: PanelLayout, config: Config) -> No
                 ha="center",
                 va="center",
                 fontsize=nt_fs,
-                fontfamily="DejaVu Sans Mono",
+                fontfamily=_MONO_FONT_FAMILY,
                 fontweight="bold" if layout.is_protein else "normal",
                 color=char_colors.get(base, "#475569"),
                 zorder=3.5,
@@ -438,24 +439,24 @@ def _draw_sequence_band(ax: plt.Axes, layout: PanelLayout, config: Config) -> No
                         ha="center",
                         va="center",
                         fontsize=aa_fs,
-                        fontfamily="DejaVu Sans Mono",
+                        fontfamily=_MONO_FONT_FAMILY,
                         fontweight="bold",
                         color=text_col,
                         zorder=3.5,
                     )
     else:
         # Wrapped monospace mode.
-        mono_fs = 6.4
+        mono_fs = _MONO_FONT_SIZE_PT
         y_top = layout.sequence_nt_y
         dna_text = "\n".join(layout.sequence_lines)
         ax.text(
-            0.08,
+            _SEQ_TEXT_X_IN,
             y_top,
             dna_text,
             ha="left",
             va="top",
             fontsize=mono_fs,
-            fontfamily="DejaVu Sans Mono",
+            fontfamily=_MONO_FONT_FAMILY,
             color="#1e293b",
             linespacing=1.22,
             zorder=3.5,
@@ -464,13 +465,13 @@ def _draw_sequence_band(ax: plt.Axes, layout: PanelLayout, config: Config) -> No
             if tr.rect is None:
                 continue
             ax.text(
-                0.08,
+                _SEQ_TEXT_X_IN,
                 tr.y_center,
                 "\n".join(tr.wrapped_lines),
                 ha="left",
                 va="top",
                 fontsize=mono_fs,
-                fontfamily="DejaVu Sans Mono",
+                fontfamily=_MONO_FONT_FAMILY,
                 color=darken_color(tr.color, 0.62),
                 linespacing=1.22,
                 zorder=3.5,

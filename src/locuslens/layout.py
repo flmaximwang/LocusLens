@@ -19,10 +19,33 @@ from .models import (
 from .palette import darken_color, label_text_color, resolve_feature_color
 
 _CHAR_WIDTH_FACTOR = 0.62  # conservative average glyph width in ems for sans-serif
+_MONO_FONT_SIZE_PT = 6.4
+_MONO_CHAR_WIDTH_FACTOR = 0.62  # conservative monospace advance in ems
+_SEQ_TEXT_X_IN = 0.08
+_SEQ_TEXT_RIGHT_PAD_IN = 0.08
+_COORD_FIELD_MIN_CHARS = 6
+_TRANS_MIN_AA_CHARS = 20
 _LINE_HEIGHT_FACTOR = 1.28
 _PT_PER_INCH = 72.0
 _AUTO_SEQ_BP_PER_INCH = 60.0
 _ALIGNED_MIN_BP_WIDTH_IN = 0.082  # ~5.9 pt per base for clean 1:1 aligned letters
+
+
+def _mono_char_width_in() -> float:
+    return _MONO_FONT_SIZE_PT * _MONO_CHAR_WIDTH_FACTOR / _PT_PER_INCH
+
+
+def mono_line_width_in(text: str) -> float:
+    """Conservative rendered width in inches of a single monospace line."""
+    return len(text) * _mono_char_width_in()
+
+
+def _mono_line_chars_fit(plot_width: float) -> int:
+    """Maximum monospace characters that fit inside the panel text margins."""
+    usable = plot_width - _SEQ_TEXT_X_IN - _SEQ_TEXT_RIGHT_PAD_IN
+    if usable <= 0.0:
+        return 0
+    return max(1, int(usable / _mono_char_width_in()))
 
 
 def _norm_label(label: str) -> str:
@@ -250,7 +273,7 @@ def _translate_cds_for_level(
     full_seq: str,
     level: ZoomLevel,
     mode: str,
-    wrap_chars: int,
+    max_line_chars: int,
 ) -> tuple[tuple[tuple[float, str], ...], tuple[str, ...]]:
     """Compute aligned codon residues or wrapped AA lines for a CDS overlapping ``level``."""
     if not full_seq:
@@ -318,26 +341,49 @@ def _translate_cds_for_level(
         return (), ()
     first_aa = ov_residues[0][0]
     sub_aa = "".join(ch for _, ch in ov_residues)
+    last_aa = first_aa + len(sub_aa) - 1
+    aa_width = max(4, len(str(last_aa)))
+    fixed_chars = len(" AA ") + aa_width + 1 + aa_width + 2
+    label_budget = max_line_chars - fixed_chars - _TRANS_MIN_AA_CHARS
+    display_label = feat.label
+    if len(display_label) > label_budget:
+        if label_budget > 1:
+            display_label = display_label[: label_budget - 1] + "…"
+        elif label_budget == 1:
+            display_label = "…"
+        else:
+            display_label = ""
+    prefix_chars = len(display_label) + fixed_chars
+    chunk = max_line_chars - prefix_chars
+    if chunk < 1:
+        return (), ()
     lines: list[str] = []
-    chunk = max(20, wrap_chars)
     for offset in range(0, len(sub_aa), chunk):
         seg = sub_aa[offset : offset + chunk]
         a0 = first_aa + offset
         a1 = a0 + len(seg) - 1
-        lines.append(f"{feat.label} AA {a0:>4}–{a1:<4}  {seg}")
+        lines.append(f"{display_label} AA {a0:>{aa_width}}–{a1:<{aa_width}}  {seg}")
     return (), tuple(lines)
 
 
-def _wrap_dna_lines(seq_slice: str, start_bp: int, wrap_chars: int) -> tuple[str, ...]:
-    if not seq_slice:
+def _wrap_dna_lines(seq_slice: str, start_bp: int, max_line_chars: int) -> tuple[str, ...]:
+    if not seq_slice or max_line_chars <= 0:
         return ()
-    chunk = max(20, wrap_chars)
+    end_bp = start_bp + len(seq_slice) - 1
+    coord_width = max(
+        _COORD_FIELD_MIN_CHARS,
+        len(f"{start_bp:,}"),
+        len(f"{end_bp:,}"),
+    )
+    chunk = max_line_chars - 2 * coord_width - 4
+    if chunk < 1:
+        return ()
     lines: list[str] = []
     for offset in range(0, len(seq_slice), chunk):
         seg = seq_slice[offset : offset + chunk]
         p0 = start_bp + offset
         p1 = p0 + len(seg) - 1
-        lines.append(f"{p0:>6,}  {seg}  {p1:<6,}")
+        lines.append(f"{p0:>{coord_width},}  {seg}  {p1:<{coord_width},}")
     return tuple(lines)
 
 
@@ -577,7 +623,7 @@ def layout_panel(
         seq_slice = full_seq[seq_start_idx:seq_end_idx]
         bp_width_in = plot_width / span
         seq_mode = "aligned" if bp_width_in >= _ALIGNED_MIN_BP_WIDTH_IN else "wrapped"
-        mono_chars_fit = max(30, int((plot_width - 1.55) / (6.4 * 0.62 / 72.0)))
+        mono_chars_fit = _mono_line_chars_fit(plot_width)
 
         if seq_mode == "wrapped":
             seq_lines = _wrap_dna_lines(seq_slice, level.start, mono_chars_fit)
@@ -592,7 +638,7 @@ def layout_panel(
             cds_feats.sort(key=lambda f: (f.start, f.label))
             for cds in cds_feats:
                 aligned_res, wrapped_lines = _translate_cds_for_level(
-                    cds, full_seq, level, seq_mode, mono_chars_fit - 18
+                    cds, full_seq, level, seq_mode, mono_chars_fit
                 )
                 if aligned_res or wrapped_lines:
                     cds_color = resolve_feature_color(
@@ -852,4 +898,21 @@ def assert_no_overlaps(layout: PanelLayout, eps: float = 1e-4) -> None:
                 raise AssertionError(
                     f"Panel {layout.index}: feature {pf.feature.label!r} ({pf.rect}) overlaps "
                     f"sequence band ({sb})"
+                )
+
+    # 5. Wrapped monospace sequence/translation lines must stay inside the panel width.
+    max_right = layout.plot_width - _SEQ_TEXT_RIGHT_PAD_IN
+    for line in layout.sequence_lines:
+        if _SEQ_TEXT_X_IN + mono_line_width_in(line) > max_right + eps:
+            raise AssertionError(
+                f"Panel {layout.index}: wrapped sequence line {line!r} overflows panel width "
+                f"({_SEQ_TEXT_X_IN + mono_line_width_in(line):.3f} > {max_right:.3f})"
+            )
+    for tr in layout.translation_tracks:
+        for line in tr.wrapped_lines:
+            if _SEQ_TEXT_X_IN + mono_line_width_in(line) > max_right + eps:
+                raise AssertionError(
+                    f"Panel {layout.index}: wrapped translation line for "
+                    f"{tr.feature.label!r} overflows panel width "
+                    f"({_SEQ_TEXT_X_IN + mono_line_width_in(line):.3f} > {max_right:.3f})"
                 )

@@ -1,6 +1,15 @@
 from pathlib import Path
 
-from locuslens import Config, ZoomLevel, features_from_genbank, plot, render, save_svg
+from locuslens import (
+    Config,
+    Feature,
+    FeatureCollection,
+    ZoomLevel,
+    features_from_genbank,
+    plot,
+    render,
+    save_svg,
+)
 
 DEMO_GB = Path(__file__).resolve().parent.parent / "examples" / "pbr322.gb"
 DEMO_CFG = Path(__file__).resolve().parent.parent / "examples" / "pbr322_demo.json"
@@ -67,3 +76,47 @@ def test_plot_helper_writes_svg_and_png(tmp_path):
     assert result == svg_out
     assert svg_out.exists() and svg_out.stat().st_size > 1000
     assert png_out.exists() and png_out.stat().st_size > 1000
+
+
+def test_wrapped_sequence_svg_uses_monospace_fallback(tmp_path):
+    core = ("ACGTGCTAGTC" * 200)[:2000]
+    seq = core[:352] + "ATGAAATATCTGTT" + core[367:]
+    features = FeatureCollection(
+        [
+            Feature(1, 657, "CDS", "target_expression_cassette", 1),
+            Feature(100, 290, "CDS", "Cytc4_3-190", 1),
+            Feature(640, 657, "misc_feature", "stop_codon_TAA", 0),
+        ],
+        length=len(seq),
+        sequence=seq,
+        name="construct",
+    )
+    level = ZoomLevel(
+        start=353,
+        end=1012,
+        label="zoom",
+        show_sequence=True,
+        show_translation=True,
+    )
+    svg_path = tmp_path / "wrapped.svg"
+    save_svg(render(features, Config(width=16.0, levels=(level,))), svg_path)
+    svg = svg_path.read_text(encoding="utf-8")
+
+    seq_lines = [
+        line
+        for line in svg.splitlines()
+        if "ATGAAATATCTGTT" in line and "DejaVu Sans Mono" in line
+    ]
+    assert seq_lines
+    for line in seq_lines:
+        assert "'DejaVu Sans Mono'" in line
+        assert "monospace" in line
+
+    trans_lines = [
+        line
+        for line in svg.splitlines()
+        if "target_expression_cassette AA" in line and "DejaVu Sans Mono" in line
+    ]
+    assert trans_lines
+    for line in trans_lines:
+        assert "monospace" in line

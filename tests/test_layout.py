@@ -198,3 +198,134 @@ def test_sequence_auto_threshold_and_translation_layout():
     assert med_layout.sequence_mode == "wrapped"
     assert len(med_layout.sequence_lines) >= 2
     assert_no_overlaps(med_layout)
+
+
+_MONO_CHAR_W_IN = 6.4 * 0.62 / 72.0
+_SEQ_X0_IN = 0.08
+_SEQ_RIGHT_PAD_IN = 0.08
+_LONG_SEQ: str | None = None
+
+
+def _wrapped_construct(label: str = "target_expression_cassette") -> FeatureCollection:
+    global _LONG_SEQ
+    if _LONG_SEQ is None:
+        seq = ("ACGTGCTAGTC" * 100110)[:1001100]
+        _LONG_SEQ = seq[:352] + "ATGAAATATCTGTT" + seq[367:]
+    seq = _LONG_SEQ
+    feats = [
+        Feature(1, 657, "CDS", label, 1),
+        Feature(100, 290, "CDS", "Cytc4_3-190", 1),
+        Feature(640, 657, "misc_feature", "stop_codon_TAA", 0),
+        Feature(999100, 1000500, "CDS", "large_coord_cds", 1),
+    ]
+    return FeatureCollection(feats, length=len(seq), sequence=seq, name="construct")
+
+
+@pytest.mark.parametrize("width", [6.0, 8.0, 10.0, 12.0, 16.0])
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        (353, 1012),
+        (1, 2000),
+        (999000, 1001000),
+    ],
+)
+def test_wrapped_sequence_lines_fit_panel_at_all_widths(width, start, end):
+    features = _wrapped_construct()
+    cfg = Config(width=width)
+    plot_width = width - 1.1
+    level = ZoomLevel(
+        start=start,
+        end=end,
+        label="zoom",
+        show_sequence=True,
+        show_translation=True,
+    )
+    layout = layout_panel(features, cfg, level, index=0, plot_width=plot_width)
+
+    assert layout.sequence_shown
+    assert layout.sequence_mode == "wrapped"
+    assert layout.sequence_lines
+    limit = plot_width - _SEQ_RIGHT_PAD_IN
+    for line in layout.sequence_lines:
+        # DNA lines carry both coordinate prefix and suffix.
+        assert line[:6].strip().replace(",", "").isdigit()
+        assert _SEQ_X0_IN + len(line) * _MONO_CHAR_W_IN <= limit + 1e-9
+    for track in layout.translation_tracks:
+        assert track.wrapped_lines
+        for line in track.wrapped_lines:
+            assert _SEQ_X0_IN + len(line) * _MONO_CHAR_W_IN <= limit + 1e-9
+    assert_no_overlaps(layout)
+
+
+def test_wrapped_translation_line_with_long_label_stays_inside_panel():
+    long_label = "target_expression_cassette_with_extra_long_descriptor"
+    features = _wrapped_construct(label=long_label)
+    cfg = Config(width=16.0)
+    plot_width = 14.9
+    level = ZoomLevel(
+        start=1,
+        end=660,
+        label="zoom",
+        show_sequence=True,
+        show_translation=True,
+    )
+    layout = layout_panel(features, cfg, level, index=0, plot_width=plot_width)
+    tracks = [t for t in layout.translation_tracks if t.feature.label == long_label]
+    assert tracks
+    assert len(tracks[0].wrapped_lines) >= 2
+
+    limit = plot_width - _SEQ_RIGHT_PAD_IN
+    for line in tracks[0].wrapped_lines:
+        assert line.startswith(long_label)
+        assert _SEQ_X0_IN + len(line) * _MONO_CHAR_W_IN <= limit + 1e-9
+    assert_no_overlaps(layout)
+
+
+def test_wrapped_translation_truncates_extreme_label_to_fit_panel():
+    huge_label = "extremely_long_cds_label_" * 20
+    features = _wrapped_construct(label=huge_label)
+    cfg = Config(width=16.0)
+    plot_width = 14.9
+    level = ZoomLevel(
+        start=1,
+        end=660,
+        label="zoom",
+        show_sequence=True,
+        show_translation=True,
+    )
+    layout = layout_panel(features, cfg, level, index=0, plot_width=plot_width)
+    tracks = [t for t in layout.translation_tracks if t.feature.label == huge_label]
+    assert tracks
+    limit = plot_width - _SEQ_RIGHT_PAD_IN
+    for line in tracks[0].wrapped_lines:
+        assert "…" in line
+        assert _SEQ_X0_IN + len(line) * _MONO_CHAR_W_IN <= limit + 1e-9
+    assert_no_overlaps(layout)
+
+
+def test_dna_wrap_accounts_for_growing_coordinate_fields():
+    features = _wrapped_construct()
+    cfg = Config(width=8.0)
+    plot_width = 6.9
+    small = layout_panel(
+        features,
+        cfg,
+        ZoomLevel(start=353, end=1012, show_sequence=True, show_translation=False),
+        index=0,
+        plot_width=plot_width,
+    )
+    huge = layout_panel(
+        features,
+        cfg,
+        ZoomLevel(start=999000, end=1001000, show_sequence=True, show_translation=False),
+        index=0,
+        plot_width=plot_width,
+    )
+    assert huge.sequence_lines
+    assert huge.sequence_lines[0].startswith("999,000") or huge.sequence_lines[0].lstrip().startswith("999,000")
+    assert _SEQ_X0_IN + len(huge.sequence_lines[0]) * _MONO_CHAR_W_IN <= plot_width - _SEQ_RIGHT_PAD_IN + 1e-9
+    assert len(huge.sequence_lines[0]) > 0
+    assert len(small.sequence_lines) > 0
+    assert_no_overlaps(small)
+    assert_no_overlaps(huge)
