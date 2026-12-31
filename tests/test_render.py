@@ -2,8 +2,8 @@ from pathlib import Path
 
 from locuslens import Config, ZoomLevel, features_from_genbank, plot, render, save_svg
 
-DEMO_GB = Path(__file__).resolve().parent.parent / "examples" / "annotated.gb"
-DEMO_CFG = Path(__file__).resolve().parent.parent / "examples" / "c1b_demo.json"
+DEMO_GB = Path(__file__).resolve().parent.parent / "examples" / "pbr322.gb"
+DEMO_CFG = Path(__file__).resolve().parent.parent / "examples" / "pbr322_demo.json"
 
 
 def test_recursive_zoom_two_and_three_levels():
@@ -12,8 +12,8 @@ def test_recursive_zoom_two_and_three_levels():
     cfg_2 = Config(
         title="Two levels",
         levels=(
-            ZoomLevel(start=250, end=2540, label="cassette"),
-            ZoomLevel(start=1541, end=1606, label="L1_compact"),
+            ZoomLevel(start=1, end=1350, label="tet region"),
+            ZoomLevel(start=20, end=145, label="promoters"),
         ),
     )
     fig_2 = render(features, cfg_2)
@@ -22,9 +22,9 @@ def test_recursive_zoom_two_and_three_levels():
     cfg_3 = Config(
         title="Three levels",
         levels=(
-            ZoomLevel(start=1, end=7267, label="plasmid"),
-            ZoomLevel(start=240, end=2560, label="cassette"),
-            ZoomLevel(start=1530, end=1620, label="L1_compact"),
+            ZoomLevel(start=1, end=4361, label="plasmid"),
+            ZoomLevel(start=1, end=1350, label="tet region"),
+            ZoomLevel(start=20, end=145, label="promoters"),
         ),
     )
     fig_3 = render(features, cfg_3)
@@ -42,8 +42,8 @@ def test_deterministic_svg_output(tmp_path):
     cfg = Config(
         title="Determinism test",
         levels=(
-            ZoomLevel(start=250, end=2540, label="cassette"),
-            ZoomLevel(start=1541, end=1606, label="L1_compact"),
+            ZoomLevel(start=1, end=1350, label="tet region"),
+            ZoomLevel(start=20, end=145, label="promoters"),
         ),
     )
     svg_1 = tmp_path / "run1.svg"
@@ -56,8 +56,8 @@ def test_deterministic_svg_output(tmp_path):
     assert bytes_1 == bytes_2
     text = bytes_1.decode("utf-8")
     assert "<dc:date>" not in text
-    assert "T7 promoter" in text
-    assert "lac operator" in text
+    assert "promoter P1 (6)" in text
+    assert "promoter P2 (6)" in text
 
 
 def test_plot_helper_writes_svg_and_png(tmp_path):

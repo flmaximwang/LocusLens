@@ -2,8 +2,8 @@ from pathlib import Path
 
 from locuslens.cli import main
 
-DEMO_GB = Path(__file__).resolve().parent.parent / "examples" / "annotated.gb"
-DEMO_CFG = Path(__file__).resolve().parent.parent / "examples" / "c1b_demo.json"
+DEMO_GB = Path(__file__).resolve().parent.parent / "examples" / "pbr322.gb"
+DEMO_CFG = Path(__file__).resolve().parent.parent / "examples" / "pbr322_demo.json"
 
 
 def test_cli_positional_and_png(tmp_path):

@@ -20,7 +20,7 @@ from locuslens import (
     wrap_label,
 )
 
-DEMO_GB = Path(__file__).resolve().parent.parent / "examples" / "annotated.gb"
+DEMO_GB = Path(__file__).resolve().parent.parent / "examples" / "pbr322.gb"
 
 
 def test_wrap_label_spaces_and_underscores_never_midword():
@@ -55,21 +55,23 @@ def test_dense_adjacent_features_all_placed_no_overlaps():
     assert_no_overlaps(layout)
 
 
-def test_demo_adjacent_t7_lac_operator_laci_promoter_present():
+def test_demo_adjacent_pbr322_promoters_and_tet_present():
     features = features_from_genbank(DEMO_GB)
     cfg = Config(width=16.0)
     full = layout_panel(features, cfg, ZoomLevel(start=1, end=features.length, label="full"), index=0, plot_width=14.9)
     labels = {lbl.placed_feature.feature.label for lbl in full.labels}
-    assert "T7 promoter" in labels
-    assert "lac operator" in labels
-    assert "lacI promoter" in labels
+    assert "promoter P1 (6)" in labels
+    assert "promoter P2 (6)" in labels
+    assert "tet" in labels
+    assert "bla" in labels
     assert_no_overlaps(full)
 
-    cassette = layout_panel(features, cfg, ZoomLevel(start=240, end=2560, label="cassette"), index=1, plot_width=14.9)
-    cassette_labels = {lbl.placed_feature.feature.label for lbl in cassette.labels}
-    assert "T7 promoter" in cassette_labels
-    assert "lac operator" in cassette_labels
-    assert_no_overlaps(cassette)
+    tet_region = layout_panel(features, cfg, ZoomLevel(start=1, end=1350, label="tet_region"), index=1, plot_width=14.9)
+    tet_labels = {lbl.placed_feature.feature.label for lbl in tet_region.labels}
+    assert "promoter P1 (6)" in tet_labels
+    assert "promoter P2 (6)" in tet_labels
+    assert "tet" in tet_labels
+    assert_no_overlaps(tet_region)
 
 
 def test_assert_no_overlaps_detects_violations():
@@ -137,29 +139,28 @@ def test_per_level_hide_labels_and_length_fraction_filter():
     features = features_from_genbank(DEMO_GB)
     cfg = Config(width=16.0)
 
-    lvl_hidden = ZoomLevel(start=240, end=2560, label="hide_one", hide_labels=("lac operator",))
-    lvl_plain = ZoomLevel(start=240, end=2560, label="plain")
+    lvl_hidden = ZoomLevel(start=1, end=1350, label="hide_one", hide_labels=("promoter P1 (6)",))
+    lvl_plain = ZoomLevel(start=1, end=1350, label="plain")
 
     labels_hidden = {f.label for f in filter_features_for_level(features, cfg, lvl_hidden)}
     labels_plain = {f.label for f in filter_features_for_level(features, cfg, lvl_plain)}
-    assert "lac operator" not in labels_hidden
-    assert "T7 promoter" in labels_hidden
+    assert "promoter P1 (6)" not in labels_hidden
+    assert "promoter P2 (6)" in labels_hidden
     # Other level unaffected
-    assert "lac operator" in labels_plain
+    assert "promoter P1 (6)" in labels_plain
 
     # min_length_fraction drops tiny features on that level only
-    lvl_min = ZoomLevel(start=1, end=7267, label="filtered", min_length_fraction=0.05)
+    lvl_min = ZoomLevel(start=1, end=4361, label="filtered", min_length_fraction=0.05)
     filtered = filter_features_for_level(features, cfg, lvl_min)
     filtered_labels = {f.label for f in filtered}
-    assert "target_expression_cassette" in filtered_labels
-    assert "T7 promoter" not in filtered_labels  # 19/7267 < 0.05
+    assert "tet" in filtered_labels
+    assert "promoter P1 (6)" not in filtered_labels  # 7/4361 < 0.05
 
     # max_length_fraction drops spanning background features on that level only
-    lvl_max = ZoomLevel(start=1530, end=1620, label="linker", max_length_fraction=0.9)
+    lvl_max = ZoomLevel(start=200, end=300, label="inside_tet", max_length_fraction=0.9)
     linker_filtered = filter_features_for_level(features, cfg, lvl_max)
     linker_labels = {f.label for f in linker_filtered}
-    assert "target_expression_cassette" not in linker_labels  # spans 100% of window
-    assert "10xHis" in linker_labels
+    assert "tet" not in linker_labels  # spans 100% of window
 
 
 def test_sequence_auto_threshold_and_translation_layout():
@@ -167,14 +168,14 @@ def test_sequence_auto_threshold_and_translation_layout():
     cfg = Config(width=16.0, show_sequence="auto")
 
     # Auto threshold scales with plot width (14.9 * 60 = 894 bp)
-    lvl_big = ZoomLevel(start=1, end=7267, label="big")
-    lvl_small = ZoomLevel(start=1530, end=1620, label="small", show_translation=True)
+    lvl_big = ZoomLevel(start=1, end=4361, label="big")
+    lvl_small = ZoomLevel(start=20, end=145, label="small", show_translation=True)
 
     thresh = resolve_sequence_threshold_bp(14.9, cfg, lvl_big)
     assert thresh == round(14.9 * 60)
     assert not should_show_sequence(cfg, lvl_big, 14.9, bool(features.sequence))
     assert should_show_sequence(cfg, lvl_small, 14.9, bool(features.sequence))
-    assert not should_show_sequence(cfg, ZoomLevel(1530, 1620, show_sequence=False), 14.9, bool(features.sequence))
+    assert not should_show_sequence(cfg, ZoomLevel(20, 145, show_sequence=False), 14.9, bool(features.sequence))
     assert should_show_sequence(cfg, ZoomLevel(1, 1200, show_sequence=True), 14.9, bool(features.sequence))
 
     big_layout = layout_panel(features, cfg, lvl_big, index=0, plot_width=14.9)
@@ -185,13 +186,13 @@ def test_sequence_auto_threshold_and_translation_layout():
     small_layout = layout_panel(features, cfg, lvl_small, index=1, plot_width=14.9)
     assert small_layout.sequence_shown
     assert small_layout.sequence_mode == "aligned"
-    assert len(small_layout.sequence_slice) == 91
+    assert len(small_layout.sequence_slice) == 126
     assert small_layout.sequence_band_rect is not None
     assert len(small_layout.translation_tracks) >= 1
     assert_no_overlaps(small_layout)
 
     # Medium window triggers wrapped mode cleanly with no overlaps
-    lvl_med = ZoomLevel(start=240, end=600, label="medium", show_translation=True)
+    lvl_med = ZoomLevel(start=1, end=360, label="medium", show_translation=True)
     med_layout = layout_panel(features, cfg, lvl_med, index=2, plot_width=14.9)
     assert med_layout.sequence_shown
     assert med_layout.sequence_mode == "wrapped"

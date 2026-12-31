@@ -25,6 +25,84 @@ _AUTO_SEQ_BP_PER_INCH = 60.0
 _ALIGNED_MIN_BP_WIDTH_IN = 0.082  # ~5.9 pt per base for clean 1:1 aligned letters
 
 
+def _norm_label(label: str) -> str:
+    return re.sub(r"\s+", " ", label.strip().lower())
+
+
+def _completeness_score(feat: Feature) -> tuple[int, int, int, int]:
+    return (
+        feat.length,
+        len(feat.qualifiers),
+        sum(len(vals) for vals in feat.qualifiers.values()),
+        -feat.start,
+    )
+
+
+def dedupe_features(
+    features: Sequence[Feature],
+    mode: bool | str = True,
+) -> tuple[list[Feature], int]:
+    """Deduplicate features with identical labels.
+
+    Modes:
+    - ``False``: keep all features unchanged.
+    - ``True`` or ``"overlap"``: merge features with the same normalized label
+      whose coordinates overlap (including identical or nested spans), keeping
+      the longest / most complete entry.
+    - ``"label"``: keep only the single longest / most complete feature per
+      normalized label regardless of coordinates.
+
+    Returns ``(deduped_features, dropped_count)``.
+    """
+    if mode is False:
+        return list(features), 0
+    if mode is True:
+        norm_mode = "overlap"
+    elif isinstance(mode, str):
+        norm_mode = mode.strip().lower()
+        if norm_mode in ("false", "no", "0", "none", "off"):
+            return list(features), 0
+        if norm_mode in ("true", "yes", "1"):
+            norm_mode = "overlap"
+    else:
+        raise ValueError(f"Unsupported dedupe mode: {mode!r}")
+    if norm_mode not in ("overlap", "label"):
+        raise ValueError(f"Unsupported dedupe mode: {mode!r}")
+
+    # Group by normalized label while preserving stable order.
+    by_label: dict[str, list[Feature]] = {}
+    for feat in features:
+        by_label.setdefault(_norm_label(feat.label), []).append(feat)
+
+    kept: list[Feature] = []
+    dropped = 0
+    for group in by_label.values():
+        if len(group) == 1:
+            kept.append(group[0])
+            continue
+        if norm_mode == "label":
+            best = max(group, key=_completeness_score)
+            kept.append(best)
+            dropped += len(group) - 1
+        else:
+            # Process most complete first so weaker overlapping duplicates are dropped.
+            ordered = sorted(group, key=_completeness_score, reverse=True)
+            accepted: list[Feature] = []
+            for candidate in ordered:
+                overlaps_existing = any(
+                    not (candidate.end < ex.start or ex.end < candidate.start)
+                    for ex in accepted
+                )
+                if overlaps_existing:
+                    dropped += 1
+                else:
+                    accepted.append(candidate)
+            kept.extend(accepted)
+
+    kept.sort(key=lambda f: (f.start, f.end, f.label, f.feature_type))
+    return kept, dropped
+
+
 def _split_wrappable_tokens(text: str) -> list[str]:
     """Split text at spaces and underscores while keeping underscores attached."""
     parts = re.split(r"(\s+|_)", text.strip())
@@ -337,6 +415,8 @@ def layout_panel(
 ) -> PanelLayout:
     """Compute collision-free feature lanes and label rows for a single zoom panel."""
     visible = filter_features_for_level(features, config, level)
+    dedupe_mode = level.dedupe if level.dedupe is not None else config.dedupe
+    visible, deduped_count = dedupe_features(visible, mode=dedupe_mode)
     span = max(1.0, float(level.end - level.start + 1))
 
     def bp_to_x(bp: float) -> float:
@@ -705,6 +785,7 @@ def layout_panel(
         sequence_band_rect=sequence_band_rect,
         sequence_nt_y=sequence_nt_y,
         translation_tracks=placed_trans_tracks,
+        deduped_count=deduped_count,
     )
     assert_no_overlaps(layout)
     return layout

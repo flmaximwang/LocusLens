@@ -32,6 +32,22 @@ def _parse_optional_fraction(value: Any, *, field_name: str) -> float | None:
     return frac
 
 
+def _parse_dedupe(value: Any, *, field_name: str = "dedupe") -> bool | str | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lower = value.strip().lower()
+        if lower in ("overlap", "label"):
+            return lower
+        if lower in ("true", "yes", "1"):
+            return True
+        if lower in ("false", "no", "0", "none", "off"):
+            return False
+    raise ValueError(f"{field_name} must be true, false, 'overlap', or 'label', got {value!r}")
+
+
 def parse_levels(
     raw_levels: Sequence[Mapping[str, Any]] | None,
     seq_length: int | None = None,
@@ -91,6 +107,7 @@ def parse_levels(
         if raw_trans is None and "show_protein" in entry:
             raw_trans = entry.get("show_protein")
         show_translation = bool(raw_trans) if raw_trans is not None else None
+        dedupe = _parse_dedupe(entry.get("dedupe"), field_name=f"levels[{idx}].dedupe")
         max_chars = entry.get("max_label_chars")
         parsed.append(
             ZoomLevel(
@@ -107,6 +124,7 @@ def parse_levels(
                 show_sequence=show_seq,
                 sequence_threshold_bp=int(seq_thresh) if seq_thresh is not None else None,
                 show_translation=show_translation,
+                dedupe=dedupe,
             )
         )
     return tuple(parsed)
@@ -131,6 +149,8 @@ def config_from_dict(data: Mapping[str, Any] | None) -> Config:
     raw_trans = raw.get("show_translation")
     if raw_trans is None and "show_protein" in raw:
         raw_trans = raw.get("show_protein")
+    dedupe_raw = _parse_dedupe(raw.get("dedupe"), field_name="dedupe")
+    dedupe = True if dedupe_raw is None else dedupe_raw
     return Config(
         title=str(raw.get("title", "")),
         levels=parse_levels(raw.get("levels")),
@@ -158,6 +178,7 @@ def config_from_dict(data: Mapping[str, Any] | None) -> Config:
         show_sequence=show_seq,
         sequence_threshold_bp=int(seq_thresh) if seq_thresh is not None else None,
         show_translation=bool(raw_trans) if raw_trans is not None else None,
+        dedupe=dedupe,
         raw=raw,
     )
 

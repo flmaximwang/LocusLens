@@ -1,0 +1,36 @@
+{
+  "title": "pBR322 (NCBI J01749.1) — Recursive Local Zoom",
+  "width": 16,
+  "font_size": 8.2,
+  "max_label_chars": 18,
+  "dedupe": true,
+  "levels": [
+    {
+      "start": 1,
+      "end": 4361,
+      "label": "Full plasmid",
+      "min_length_fraction": 0.004,
+      "show_sequence": "auto"
+    },
+    {
+      "start": 1,
+      "end": 1350,
+      "label": "tet resistance region",
+      "min_length_fraction": 0.003,
+      "show_sequence": "auto"
+    },
+    {
+      "start": 20,
+      "end": 145,
+      "label": "Promoters P1/P2 & tet start",
+      "show_sequence": "auto",
+      "show_translation": true
+    }
+  ],
+  "label_colors": {
+    "promoter P1 (6)": "#047857",
+    "promoter P2 (6)": "#059669",
+    "tet": "#2563eb",
+    "bla": "#dc2626"
+  }
+}

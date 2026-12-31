@@ -61,6 +61,7 @@ class ZoomLevel:
     show_sequence: bool | str | None = None
     sequence_threshold_bp: int | None = None
     show_translation: bool | None = None
+    dedupe: bool | str | None = None
 
     @property
     def span(self) -> int:
@@ -91,6 +92,7 @@ class Config:
     show_sequence: bool | str = "auto"
     sequence_threshold_bp: int | None = None
     show_translation: bool | None = None
+    dedupe: bool | str = True
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
@@ -201,6 +203,7 @@ class PanelLayout:
     sequence_band_rect: Rect | None = None
     sequence_nt_y: float = 0.0
     translation_tracks: list[TranslationTrack] = field(default_factory=list)
+    deduped_count: int = 0
 
     def bp_to_x(self, bp: float) -> float:
         span = max(1.0, float(self.x_end - self.x_start + 1))

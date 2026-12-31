@@ -21,7 +21,7 @@ def test_load_config_from_json(tmp_path):
                 "title": "Test map",
                 "levels": [
                     {"start": 250, "end": 2540, "label": "cassette"},
-                    {"start": 1541, "end": 1606, "label": "L1_compact"},
+                    {"start": 1541, "end": 1606, "label": "promoter_region"},
                 ],
                 "colors": {"CDS": "#0000ff"},
                 "label_colors": {"T7 promoter": "#065f46"},
@@ -36,7 +36,7 @@ def test_load_config_from_json(tmp_path):
     assert len(cfg.levels) == 2
     assert cfg.levels[0].start == 250
     assert cfg.levels[0].end == 2540
-    assert cfg.levels[1].label == "L1_compact"
+    assert cfg.levels[1].label == "promoter_region"
     assert cfg.colors == {"CDS": "#0000ff"}
     assert cfg.label_colors == {"T7 promoter": "#065f46"}
 
