@@ -1,0 +1,27 @@
+{
+  "title": "C1b_N32_L1compact — Recursive Local Zoom",
+  "width": 16,
+  "font_size": 8.2,
+  "max_label_chars": 18,
+  "levels": [
+    {
+      "start": 1,
+      "end": 7267,
+      "label": "Full plasmid"
+    },
+    {
+      "start": 240,
+      "end": 2560,
+      "label": "Expression cassette"
+    },
+    {
+      "start": 1530,
+      "end": 1620,
+      "label": "L1_compact linker"
+    }
+  ],
+  "label_colors": {
+    "T7 promoter": "#047857",
+    "lac operator": "#be185d"
+  }
+}
