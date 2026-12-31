@@ -18,11 +18,17 @@ Publication-quality **linear** DNA and **protein** feature maps from GenBank/Gen
 
 ## Installation
 
-Requires Python >= 3.11 and [`uv`](https://docs.astral.sh/uv/).
+Requires Python >= 3.11.
 
 ```bash
+# Install from PyPI:
+pip install locuslens
+
+# Or install as an isolated CLI tool:
+uv tool install locuslens
+
+# Install from a local checkout:
 uv sync
-# or install as a standalone CLI tool:
 uv tool install .
 ```
 
@@ -164,23 +170,38 @@ save_svg(fig, "gfp.svg")
 
 Rendered from the public **pBR322** plasmid (`examples/pbr322.gb`, NCBI GenBank accession `J01749.1`, 4,361 bp, circular) with 3 recursive zoom levels, automatic feature de-duplication, and aligned nucleotide + translation display across the `P1`/`P2` promoters and start of the `tet` CDS:
 
-![pBR322 recursive local zoom](examples/pbr322_demo.png)
+![pBR322 recursive local zoom](https://raw.githubusercontent.com/flmaximwang/LocusLens/main/examples/pbr322_demo.png)
 
-SVG source: `examples/pbr322_demo.svg`
+SVG source: [examples/pbr322_demo.svg](https://github.com/flmaximwang/LocusLens/blob/main/examples/pbr322_demo.svg)
 
 ### Protein: *Aequorea victoria* GFP (`examples/gfp_p42212.gb`, `examples/public_proteins.faa`)
 
 Rendered from the public **GFP** protein sequence (`examples/gfp_p42212.gb`, UniProt `P42212`, 238 aa) with 3 recursive zoom levels and single-letter color-coded amino-acid sequence display zooming into the `SYG` chromophore (aa 65–67):
 
-![GFP recursive protein zoom](examples/gfp_demo.png)
+![GFP recursive protein zoom](https://raw.githubusercontent.com/flmaximwang/LocusLens/main/examples/gfp_demo.png)
 
-SVG source: `examples/gfp_demo.svg`
+SVG source: [examples/gfp_demo.svg](https://github.com/flmaximwang/LocusLens/blob/main/examples/gfp_demo.svg)
 
 ## Development
 
 ```bash
 uv run pytest
 ```
+
+## Releasing
+
+Releases are published automatically from version tags:
+
+1. Update `version` in `pyproject.toml` and commit the change.
+2. Push a matching tag, for example `git tag v0.4.0 && git push origin v0.4.0`.
+3. GitHub Actions builds and verifies the distributions, publishes them to PyPI via Trusted Publishing, and creates a GitHub Release with the wheel and source archive attached.
+
+The release workflow expects a PyPI Trusted Publisher configured with:
+
+- Owner: `flmaximwang`
+- Repository: `LocusLens`
+- Workflow: `release.yml`
+- Environment: `pypi`
 
 ## License
 
