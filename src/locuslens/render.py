@@ -30,8 +30,14 @@ _ZOOM_HIGHLIGHT_COLOR = "#f59e0b"
 _ZOOM_CONNECTOR_COLOR = "#94a3b8"
 _AXIS_COLOR = "#334155"
 _BACKBONE_COLOR = "#475569"
+_BASE_COLORS = {
+    "A": "#15803d",
+    "T": "#b91c1c",
+    "G": "#b45309",
+    "C": "#1d4ed8",
+}
 _SVG_RC = {
-    "svg.hashsalt": "featurezoom",
+    "svg.hashsalt": "locuslens",
     "svg.fonttype": "none",
     "font.family": "DejaVu Sans",
 }
@@ -324,6 +330,112 @@ def _draw_label(ax: plt.Axes, lbl: PlacedLabel, font_size: float) -> None:
     )
 
 
+def _draw_sequence_band(ax: plt.Axes, layout: PanelLayout, config: Config) -> None:
+    if not layout.sequence_shown or layout.sequence_band_rect is None:
+        return
+    sb = layout.sequence_band_rect
+    ax.add_patch(
+        FancyBboxPatch(
+            (sb.x0, sb.y0),
+            sb.width,
+            sb.height,
+            boxstyle="round,pad=0,rounding_size=0.03",
+            facecolor="#f8fafc",
+            edgecolor="#cbd5e1",
+            linewidth=0.7,
+            zorder=1.2,
+        )
+    )
+    if layout.sequence_mode == "aligned":
+        span = max(1.0, float(layout.x_end - layout.x_start + 1))
+        bp_w = layout.plot_width / span
+        nt_fs = max(4.8, min(7.6, bp_w * 72.0 * 0.92))
+        y_nt = layout.sequence_nt_y
+        for idx, base in enumerate(layout.sequence_slice):
+            bp = layout.x_start + idx
+            cx = (bp - layout.x_start + 0.5) / span * layout.plot_width
+            ax.text(
+                cx,
+                y_nt,
+                base,
+                ha="center",
+                va="center",
+                fontsize=nt_fs,
+                fontfamily="DejaVu Sans Mono",
+                color=_BASE_COLORS.get(base, "#475569"),
+                zorder=3.5,
+            )
+        for tr in layout.translation_tracks:
+            if tr.rect is None:
+                continue
+            aa_fs = max(5.2, min(7.6, bp_w * 72.0 * 1.15))
+            tint_even = lighten_color(tr.color, 0.86)
+            tint_odd = lighten_color(tr.color, 0.94)
+            text_col = darken_color(tr.color, 0.62)
+            for r_idx, (mid_bp, aa) in enumerate(tr.aligned_residues):
+                x0 = (mid_bp - 1.0 - layout.x_start) / span * layout.plot_width
+                x1 = (mid_bp + 2.0 - layout.x_start) / span * layout.plot_width
+                cx0 = max(0.0, x0)
+                cx1 = min(layout.plot_width, x1)
+                if cx1 > cx0:
+                    ax.add_patch(
+                        Rectangle(
+                            (cx0, tr.rect.y0 + 0.015),
+                            cx1 - cx0,
+                            tr.rect.height - 0.03,
+                            facecolor=tint_even if (r_idx % 2 == 0) else tint_odd,
+                            edgecolor="none",
+                            zorder=2.0,
+                        )
+                    )
+                cx = (mid_bp + 0.5 - layout.x_start) / span * layout.plot_width
+                if 0.02 <= cx <= layout.plot_width - 0.02:
+                    ax.text(
+                        cx,
+                        tr.y_center,
+                        aa,
+                        ha="center",
+                        va="center",
+                        fontsize=aa_fs,
+                        fontfamily="DejaVu Sans Mono",
+                        fontweight="bold",
+                        color=text_col,
+                        zorder=3.5,
+                    )
+    else:
+        # Wrapped monospace mode.
+        mono_fs = 6.4
+        y_top = layout.sequence_nt_y
+        dna_text = "\n".join(layout.sequence_lines)
+        ax.text(
+            0.08,
+            y_top,
+            dna_text,
+            ha="left",
+            va="top",
+            fontsize=mono_fs,
+            fontfamily="DejaVu Sans Mono",
+            color="#1e293b",
+            linespacing=1.22,
+            zorder=3.5,
+        )
+        for tr in layout.translation_tracks:
+            if tr.rect is None:
+                continue
+            ax.text(
+                0.08,
+                tr.y_center,
+                "\n".join(tr.wrapped_lines),
+                ha="left",
+                va="top",
+                fontsize=mono_fs,
+                fontfamily="DejaVu Sans Mono",
+                color=darken_color(tr.color, 0.62),
+                linespacing=1.22,
+                zorder=3.5,
+            )
+
+
 def _draw_panel(ax: plt.Axes, layout: PanelLayout, config: Config) -> None:
     ax.set_xlim(0.0, layout.plot_width)
     ax.set_ylim(0.0, layout.panel_height)
@@ -412,6 +524,7 @@ def _draw_panel(ax: plt.Axes, layout: PanelLayout, config: Config) -> None:
     )
 
     # Draw features then labels.
+    _draw_sequence_band(ax, layout, config)
     for pf in layout.features:
         _draw_feature(ax, pf)
     for lbl in layout.labels:
@@ -573,7 +686,7 @@ def save_svg(fig: Figure, path: str | Path) -> Path:
             out,
             format="svg",
             facecolor="white",
-            metadata={"Date": None, "Creator": "FeatureZoom"},
+            metadata={"Date": None, "Creator": "LocusLens"},
         )
     return out
 

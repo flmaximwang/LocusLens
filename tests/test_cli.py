@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from featurezoom.cli import main
+from locuslens.cli import main
 
 DEMO_GB = Path(__file__).resolve().parent.parent / "examples" / "annotated.gb"
 DEMO_CFG = Path(__file__).resolve().parent.parent / "examples" / "c1b_demo.json"

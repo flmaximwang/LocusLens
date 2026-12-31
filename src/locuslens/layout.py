@@ -3,13 +3,17 @@ from __future__ import annotations
 import re
 from typing import Sequence
 
+from Bio.Seq import Seq
+
 from .models import (
     Config,
     Feature,
+    FeatureCollection,
     PanelLayout,
     PlacedFeature,
     PlacedLabel,
     Rect,
+    TranslationTrack,
     ZoomLevel,
 )
 from .palette import darken_color, label_text_color, resolve_feature_color
@@ -17,6 +21,8 @@ from .palette import darken_color, label_text_color, resolve_feature_color
 _CHAR_WIDTH_FACTOR = 0.62  # conservative average glyph width in ems for sans-serif
 _LINE_HEIGHT_FACTOR = 1.28
 _PT_PER_INCH = 72.0
+_AUTO_SEQ_BP_PER_INCH = 60.0
+_ALIGNED_MIN_BP_WIDTH_IN = 0.082  # ~5.9 pt per base for clean 1:1 aligned letters
 
 
 def _split_wrappable_tokens(text: str) -> list[str]:
@@ -95,7 +101,23 @@ def filter_features_for_level(
 ) -> list[Feature]:
     """Return all features overlapping the zoom level and allowed by config/level filters."""
     only_labels = level.only_labels if level.only_labels is not None else config.only_labels
-    drop_labels = (*config.drop_labels, *level.drop_labels)
+    hidden_labels = (
+        *config.drop_labels,
+        *config.hide_labels,
+        *level.drop_labels,
+        *level.hide_labels,
+    )
+    min_frac = (
+        level.min_length_fraction
+        if level.min_length_fraction is not None
+        else config.min_length_fraction
+    )
+    max_frac = (
+        level.max_length_fraction
+        if level.max_length_fraction is not None
+        else config.max_length_fraction
+    )
+    level_span = float(level.span)
 
     visible: list[Feature] = []
     for feat in features:
@@ -105,10 +127,140 @@ def filter_features_for_level(
             continue
         if only_labels is not None and not _matches_filter_set(feat.label, only_labels):
             continue
-        if drop_labels and _matches_filter_set(feat.label, drop_labels):
+        if hidden_labels and _matches_filter_set(feat.label, hidden_labels):
             continue
+        if min_frac is not None or max_frac is not None:
+            vis_span = float(min(feat.end, level.end) - max(feat.start, level.start) + 1)
+            frac = vis_span / level_span
+            if min_frac is not None and frac < min_frac:
+                continue
+            if max_frac is not None and frac > max_frac:
+                continue
         visible.append(feat)
     return visible
+
+
+def resolve_sequence_threshold_bp(plot_width: float, config: Config, level: ZoomLevel) -> int:
+    """Return the bp threshold below which ``show_sequence='auto'`` displays sequence."""
+    if level.sequence_threshold_bp is not None:
+        return level.sequence_threshold_bp
+    if config.sequence_threshold_bp is not None:
+        return config.sequence_threshold_bp
+    return max(1, int(round(plot_width * _AUTO_SEQ_BP_PER_INCH)))
+
+
+def should_show_sequence(
+    config: Config,
+    level: ZoomLevel,
+    plot_width: float,
+    has_sequence: bool,
+) -> bool:
+    """Resolve whether nucleotide sequence should be displayed on a given level."""
+    if not has_sequence:
+        return False
+    setting = level.show_sequence if level.show_sequence is not None else config.show_sequence
+    if setting is True:
+        return True
+    if setting is False:
+        return False
+    threshold = resolve_sequence_threshold_bp(plot_width, config, level)
+    return level.span <= threshold
+
+
+def _translate_cds_for_level(
+    feat: Feature,
+    full_seq: str,
+    level: ZoomLevel,
+    mode: str,
+    wrap_chars: int,
+) -> tuple[tuple[tuple[float, str], ...], tuple[str, ...]]:
+    """Compute aligned codon residues or wrapped AA lines for a CDS overlapping ``level``."""
+    if not full_seq:
+        return (), ()
+    f_start = max(1, feat.start)
+    f_end = min(len(full_seq), feat.end)
+    if f_start > f_end:
+        return (), ()
+
+    table_raw = feat.qualifiers.get("transl_table", ["11"])[0]
+    try:
+        table = int(table_raw)
+    except ValueError:
+        table = 11
+
+    cds_dna = full_seq[f_start - 1 : f_end]
+    qual_trans = feat.qualifiers.get("translation", [])
+    if qual_trans and len(qual_trans[0]) > 0:
+        aa_seq = qual_trans[0].strip()
+    else:
+        if feat.strand < 0:
+            cds_dna_oriented = str(Seq(cds_dna).reverse_complement())
+        else:
+            cds_dna_oriented = cds_dna
+        usable = (len(cds_dna_oriented) // 3) * 3
+        aa_seq = str(Seq(cds_dna_oriented[:usable]).translate(table=table)) if usable >= 3 else ""
+
+    if not aa_seq:
+        return (), ()
+
+    if mode == "aligned":
+        residues: list[tuple[float, str]] = []
+        if feat.strand >= 0:
+            for idx, aa in enumerate(aa_seq):
+                codon_start = f_start + idx * 3
+                codon_end = codon_start + 2
+                if codon_end < level.start or codon_start > level.end:
+                    continue
+                mid_bp = codon_start + 1.0
+                if level.start <= mid_bp <= level.end:
+                    residues.append((mid_bp, aa))
+        else:
+            for idx, aa in enumerate(aa_seq):
+                codon_end = f_end - idx * 3
+                codon_start = codon_end - 2
+                if codon_end < level.start or codon_start > level.end:
+                    continue
+                mid_bp = codon_start + 1.0
+                if level.start <= mid_bp <= level.end:
+                    residues.append((mid_bp, aa))
+        return tuple(residues), ()
+
+    # Wrapped mode: slice residues overlapping [level.start, level.end].
+    ov_residues: list[tuple[int, str]] = []
+    for idx, aa in enumerate(aa_seq):
+        if feat.strand >= 0:
+            c_start = f_start + idx * 3
+            c_end = c_start + 2
+        else:
+            c_end = f_end - idx * 3
+            c_start = c_end - 2
+        if c_end >= level.start and c_start <= level.end:
+            ov_residues.append((idx + 1, aa))
+    if not ov_residues:
+        return (), ()
+    first_aa = ov_residues[0][0]
+    sub_aa = "".join(ch for _, ch in ov_residues)
+    lines: list[str] = []
+    chunk = max(20, wrap_chars)
+    for offset in range(0, len(sub_aa), chunk):
+        seg = sub_aa[offset : offset + chunk]
+        a0 = first_aa + offset
+        a1 = a0 + len(seg) - 1
+        lines.append(f"{feat.label} AA {a0:>4}–{a1:<4}  {seg}")
+    return (), tuple(lines)
+
+
+def _wrap_dna_lines(seq_slice: str, start_bp: int, wrap_chars: int) -> tuple[str, ...]:
+    if not seq_slice:
+        return ()
+    chunk = max(20, wrap_chars)
+    lines: list[str] = []
+    for offset in range(0, len(seq_slice), chunk):
+        seg = seq_slice[offset : offset + chunk]
+        p0 = start_bp + offset
+        p1 = p0 + len(seg) - 1
+        lines.append(f"{p0:>6,}  {seg}  {p1:<6,}")
+    return tuple(lines)
 
 
 def _feature_height_in(feature_type: str, base_height: float) -> float:
@@ -312,12 +464,80 @@ def layout_panel(
     above_total_h = sum(above_row_heights) + max(0, above_row_count - 1) * label_gap_y
     below_total_h = sum(below_row_heights) + max(0, below_row_count - 1) * label_gap_y
 
+    # Sequence & optional CDS translation band below baseline_y, above below-label rows.
+    full_seq = features.sequence if isinstance(features, FeatureCollection) else ""
+    seq_shown = should_show_sequence(config, level, plot_width, bool(full_seq))
+    raw_trans_pref = level.show_translation if level.show_translation is not None else config.show_translation
+    show_trans = bool(raw_trans_pref) if raw_trans_pref is not None else seq_shown
+
+    seq_mode = "none"
+    seq_slice = ""
+    seq_lines: tuple[str, ...] = ()
+    raw_trans_tracks: list[TranslationTrack] = []
+    seq_band_h = 0.0
+    seq_top_pad = 0.06
+    seq_bot_pad = 0.06
+    nt_row_h = 0.16
+    aa_row_h = 0.16
+    wrap_line_h = 0.145
+
+    if seq_shown:
+        seq_start_idx = max(0, level.start - 1)
+        seq_end_idx = min(len(full_seq), level.end)
+        seq_slice = full_seq[seq_start_idx:seq_end_idx]
+        bp_width_in = plot_width / span
+        seq_mode = "aligned" if bp_width_in >= _ALIGNED_MIN_BP_WIDTH_IN else "wrapped"
+        mono_chars_fit = max(30, int((plot_width - 1.55) / (6.4 * 0.62 / 72.0)))
+
+        if seq_mode == "wrapped":
+            seq_lines = _wrap_dna_lines(seq_slice, level.start, mono_chars_fit)
+            seq_band_h += seq_top_pad + len(seq_lines) * wrap_line_h
+        else:
+            seq_band_h += seq_top_pad + nt_row_h
+
+        if show_trans:
+            cds_feats = [
+                f for f in visible if f.feature_type.lower() == "cds"
+            ]
+            cds_feats.sort(key=lambda f: (f.start, f.label))
+            for cds in cds_feats:
+                aligned_res, wrapped_lines = _translate_cds_for_level(
+                    cds, full_seq, level, seq_mode, mono_chars_fit - 18
+                )
+                if aligned_res or wrapped_lines:
+                    cds_color = resolve_feature_color(
+                        cds.feature_type,
+                        cds.label,
+                        type_overrides=config.colors,
+                        label_overrides=config.label_colors,
+                    )
+                    raw_trans_tracks.append(
+                        TranslationTrack(
+                            feature=cds,
+                            color=cds_color,
+                            mode=seq_mode,
+                            aligned_residues=aligned_res,
+                            wrapped_lines=wrapped_lines,
+                        )
+                    )
+                    if seq_mode == "aligned":
+                        seq_band_h += aa_row_h
+                    else:
+                        seq_band_h += 0.04 + len(wrapped_lines) * wrap_line_h
+        seq_band_h += seq_bot_pad
+
     feature_band_h = num_lanes * lane_pitch
     bottom_margin = 0.42  # coordinate axis ticks + breathing room
     top_margin = 0.34     # panel header / zoom label
 
     below_start_y = bottom_margin
-    baseline_y = below_start_y + below_total_h + (track_to_label_gap if below_row_count else 0.08)
+    below_gap = track_to_label_gap if below_row_count else 0.08
+    seq_band_y0 = below_start_y + below_total_h + (below_gap if below_row_count else 0.04)
+    seq_band_y1 = seq_band_y0 + seq_band_h
+    if seq_shown:
+        baseline_y = seq_band_y1 + 0.04
+    else:
+        baseline_y = below_start_y + below_total_h + below_gap
     feature_top_y = baseline_y + 0.05 + feature_band_h
     above_start_y = feature_top_y + (track_to_label_gap if above_row_count else 0.08)
     panel_height = above_start_y + above_total_h + top_margin
@@ -330,10 +550,57 @@ def layout_panel(
         cursor += h + label_gap_y
 
     below_y1: list[float] = []
-    cursor = baseline_y - (track_to_label_gap if below_row_count else 0.08)
+    cursor = (seq_band_y0 - 0.08) if seq_shown else (baseline_y - below_gap)
     for h in below_row_heights:
         below_y1.append(cursor)
         cursor -= h + label_gap_y
+
+    # Compute final y positions for the sequence band and translation tracks.
+    sequence_band_rect: Rect | None = None
+    sequence_nt_y = 0.0
+    placed_trans_tracks: list[TranslationTrack] = []
+    if seq_shown:
+        sequence_band_rect = Rect(x0=0.0, y0=seq_band_y0, x1=plot_width, y1=seq_band_y1)
+        y_cur = seq_band_y1 - seq_top_pad
+        if seq_mode == "aligned":
+            sequence_nt_y = y_cur - 0.5 * nt_row_h
+            y_cur -= nt_row_h
+            for tr in raw_trans_tracks:
+                ty1 = y_cur
+                ty0 = y_cur - aa_row_h
+                placed_trans_tracks.append(
+                    TranslationTrack(
+                        feature=tr.feature,
+                        color=tr.color,
+                        mode=tr.mode,
+                        aligned_residues=tr.aligned_residues,
+                        wrapped_lines=tr.wrapped_lines,
+                        y_center=0.5 * (ty0 + ty1),
+                        rect=Rect(x0=0.0, y0=ty0, x1=plot_width, y1=ty1),
+                    )
+                )
+                y_cur = ty0
+        else:
+            block_h = len(seq_lines) * wrap_line_h
+            sequence_nt_y = y_cur
+            y_cur -= block_h
+            for tr in raw_trans_tracks:
+                y_cur -= 0.04
+                th = len(tr.wrapped_lines) * wrap_line_h
+                ty1 = y_cur
+                ty0 = y_cur - th
+                placed_trans_tracks.append(
+                    TranslationTrack(
+                        feature=tr.feature,
+                        color=tr.color,
+                        mode=tr.mode,
+                        aligned_residues=tr.aligned_residues,
+                        wrapped_lines=tr.wrapped_lines,
+                        y_center=ty1,
+                        rect=Rect(x0=0.0, y0=ty0, x1=plot_width, y1=ty1),
+                    )
+                )
+                y_cur = ty0
 
     # Materialize PlacedFeature objects.
     placed_features: list[PlacedFeature] = []
@@ -431,6 +698,13 @@ def layout_panel(
         next_zoom=next_zoom_range,
         next_zoom_label=next_zoom_label,
         next_zoom_rect=next_zoom_rect,
+        sequence_shown=seq_shown,
+        sequence_mode=seq_mode,
+        sequence_slice=seq_slice,
+        sequence_lines=seq_lines,
+        sequence_band_rect=sequence_band_rect,
+        sequence_nt_y=sequence_nt_y,
+        translation_tracks=placed_trans_tracks,
     )
     assert_no_overlaps(layout)
     return layout
@@ -470,4 +744,20 @@ def assert_no_overlaps(layout: PanelLayout, eps: float = 1e-4) -> None:
                 raise AssertionError(
                     f"Panel {layout.index}: label {lbl.text!r} ({lbl.rect}) overlaps "
                     f"feature {pf.feature.label!r} ({pf.rect})"
+                )
+
+    # 4. If a sequence/translation band is present, no label or feature overlaps it.
+    if layout.sequence_band_rect is not None:
+        sb = layout.sequence_band_rect
+        for lbl in labels:
+            if lbl.rect.overlaps(sb, eps=eps):
+                raise AssertionError(
+                    f"Panel {layout.index}: label {lbl.text!r} ({lbl.rect}) overlaps "
+                    f"sequence band ({sb})"
+                )
+        for pf in layout.features:
+            if pf.rect.overlaps(sb, eps=eps):
+                raise AssertionError(
+                    f"Panel {layout.index}: feature {pf.feature.label!r} ({pf.rect}) overlaps "
+                    f"sequence band ({sb})"
                 )

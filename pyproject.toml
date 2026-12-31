@@ -1,7 +1,7 @@
 [project]
-name = "featurezoom"
+name = "locuslens"
 version = "0.1.0"
-description = "Publication-quality linear DNA feature maps with recursive local zoom."
+description = "Publication-quality linear DNA feature maps with recursive local zoom and sequence display."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -10,14 +10,15 @@ dependencies = [
 ]
 
 [project.scripts]
-fz = "featurezoom.cli:main"
+locuslens = "locuslens.cli:main"
+llens = "locuslens.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/featurezoom"]
+packages = ["src/locuslens"]
 
 [dependency-groups]
 dev = [

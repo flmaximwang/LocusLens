@@ -1,4 +1,4 @@
-from featurezoom.palette import DEFAULT_TYPE_COLORS, resolve_feature_color
+from locuslens.palette import DEFAULT_TYPE_COLORS, resolve_feature_color
 
 
 def test_auto_color_distinct_by_type():

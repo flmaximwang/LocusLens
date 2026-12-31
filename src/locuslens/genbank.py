@@ -101,6 +101,7 @@ def features_from_genbank(path: str | Path) -> FeatureCollection:
     gb_path = Path(path)
     record = SeqIO.read(str(gb_path), "genbank")
     seq_length = len(record.seq)
+    sequence = str(record.seq).upper()
     topology = str(record.annotations.get("topology", "linear"))
 
     features: list[Feature] = []
@@ -115,4 +116,5 @@ def features_from_genbank(path: str | Path) -> FeatureCollection:
         name=record.name or record.id or gb_path.stem,
         description=record.description or "",
         topology=topology,
+        sequence=sequence,
     )

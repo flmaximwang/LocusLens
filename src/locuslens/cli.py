@@ -12,8 +12,8 @@ from .render import render, save_png, save_svg
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="fz",
-        description="Draw publication-quality linear DNA feature maps with recursive local zoom.",
+        prog="locuslens",
+        description="Draw publication-quality linear DNA feature maps with recursive local zoom and sequence display.",
     )
     parser.add_argument(
         "genbank",

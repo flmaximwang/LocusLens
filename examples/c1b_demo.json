@@ -7,17 +7,22 @@
     {
       "start": 1,
       "end": 7267,
-      "label": "Full plasmid"
+      "label": "Full plasmid",
+      "min_length_fraction": 0.002,
+      "show_sequence": "auto"
     },
     {
       "start": 240,
       "end": 2560,
-      "label": "Expression cassette"
+      "label": "Expression cassette",
+      "show_sequence": "auto"
     },
     {
       "start": 1530,
       "end": 1620,
-      "label": "L1_compact linker"
+      "label": "L1_compact linker",
+      "show_sequence": "auto",
+      "show_translation": true
     }
   ],
   "label_colors": {

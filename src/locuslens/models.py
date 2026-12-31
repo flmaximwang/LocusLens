@@ -32,14 +32,16 @@ class FeatureCollection(list[Feature]):
         name: str = "",
         description: str = "",
         topology: str = "linear",
+        sequence: str = "",
     ) -> None:
         super().__init__(features)
         if length is None:
-            length = max((feat.end for feat in self), default=0)
+            length = len(sequence) if sequence else max((feat.end for feat in self), default=0)
         self.length = length
         self.name = name
         self.description = description
         self.topology = topology
+        self.sequence = sequence
 
 
 @dataclass(frozen=True)
@@ -51,8 +53,14 @@ class ZoomLevel:
     label: str = ""
     only_labels: tuple[str, ...] | None = None
     drop_labels: tuple[str, ...] = ()
+    hide_labels: tuple[str, ...] = ()
+    min_length_fraction: float | None = None
+    max_length_fraction: float | None = None
     max_label_chars: int | None = None
     show_coordinates: bool = True
+    show_sequence: bool | str | None = None
+    sequence_threshold_bp: int | None = None
+    show_translation: bool | None = None
 
     @property
     def span(self) -> int:
@@ -69,6 +77,9 @@ class Config:
     label_colors: dict[str, str] = field(default_factory=dict)
     only_labels: tuple[str, ...] | None = None
     drop_labels: tuple[str, ...] = ()
+    hide_labels: tuple[str, ...] = ()
+    min_length_fraction: float | None = None
+    max_length_fraction: float | None = None
     width: float = 16.0
     dpi: int = 200
     font_size: float = 8.5
@@ -77,6 +88,9 @@ class Config:
     show_legend: bool = True
     show_title: bool = True
     drop_source: bool = True
+    show_sequence: bool | str = "auto"
+    sequence_threshold_bp: int | None = None
+    show_translation: bool | None = None
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
@@ -146,6 +160,21 @@ class PlacedLabel:
     text_color: str
 
 
+@dataclass(frozen=True)
+class TranslationTrack:
+    """Prepared amino-acid translation track for one CDS feature."""
+
+    feature: Feature
+    color: str
+    mode: str  # "aligned" or "wrapped"
+    # Aligned entries: (codon_mid_bp, aa_char)
+    aligned_residues: tuple[tuple[float, str], ...] = ()
+    # Wrapped lines: monospace text lines with AA index header
+    wrapped_lines: tuple[str, ...] = ()
+    y_center: float = 0.0
+    rect: Rect | None = None
+
+
 @dataclass
 class PanelLayout:
     """Complete computed geometry for a single zoom panel in inch coordinates."""
@@ -165,6 +194,13 @@ class PanelLayout:
     next_zoom: tuple[int, int] | None = None
     next_zoom_label: str = ""
     next_zoom_rect: Rect | None = None
+    sequence_shown: bool = False
+    sequence_mode: str = "none"  # "none", "aligned", or "wrapped"
+    sequence_slice: str = ""
+    sequence_lines: tuple[str, ...] = ()
+    sequence_band_rect: Rect | None = None
+    sequence_nt_y: float = 0.0
+    translation_tracks: list[TranslationTrack] = field(default_factory=list)
 
     def bp_to_x(self, bp: float) -> float:
         span = max(1.0, float(self.x_end - self.x_start + 1))

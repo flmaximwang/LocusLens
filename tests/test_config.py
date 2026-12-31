@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from featurezoom import load_config, parse_levels
+from locuslens import load_config, parse_levels
 
 
 def test_load_config_defaults_when_none():
@@ -51,3 +51,34 @@ def test_parse_levels_clamps_and_validates():
 
     with pytest.raises(ValueError):
         parse_levels([{"start": 100}])
+
+
+def test_parse_levels_visibility_and_sequence_fields():
+    levels = parse_levels(
+        [
+            {
+                "start": 100,
+                "end": 200,
+                "label": "zoom",
+                "hide_labels": ["foo"],
+                "min_length_fraction": 0.02,
+                "max_length_fraction": 0.9,
+                "show_sequence": "auto",
+                "sequence_threshold_bp": 500,
+                "show_protein": True,
+            }
+        ]
+    )
+    lvl = levels[0]
+    assert lvl.hide_labels == ("foo",)
+    assert lvl.min_length_fraction == 0.02
+    assert lvl.max_length_fraction == 0.9
+    assert lvl.show_sequence == "auto"
+    assert lvl.sequence_threshold_bp == 500
+    assert lvl.show_translation is True
+
+    with pytest.raises(ValueError):
+        parse_levels([{"start": 1, "end": 10, "min_length_fraction": 1.5}])
+
+    with pytest.raises(ValueError):
+        parse_levels([{"start": 1, "end": 10, "show_sequence": "maybe"}])

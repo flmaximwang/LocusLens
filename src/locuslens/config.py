@@ -7,6 +7,31 @@ from typing import Any, Mapping, Sequence
 from .models import Config, ZoomLevel
 
 
+def _parse_show_sequence(value: Any, *, field_name: str = "show_sequence") -> bool | str | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lower = value.strip().lower()
+        if lower == "auto":
+            return "auto"
+        if lower in ("true", "yes", "1"):
+            return True
+        if lower in ("false", "no", "0"):
+            return False
+    raise ValueError(f"{field_name} must be true, false, or 'auto', got {value!r}")
+
+
+def _parse_optional_fraction(value: Any, *, field_name: str) -> float | None:
+    if value is None:
+        return None
+    frac = float(value)
+    if frac < 0.0 or frac > 1.0:
+        raise ValueError(f"{field_name} must be between 0.0 and 1.0, got {frac}")
+    return frac
+
+
 def parse_levels(
     raw_levels: Sequence[Mapping[str, Any]] | None,
     seq_length: int | None = None,
@@ -43,6 +68,29 @@ def parse_levels(
         only_labels = tuple(str(item) for item in only_raw) if only_raw is not None else None
         drop_raw = entry.get("drop_labels", ())
         drop_labels = tuple(str(item) for item in drop_raw)
+        hide_raw = entry.get("hide_labels", ())
+        hide_labels = tuple(str(item) for item in hide_raw)
+        min_frac = _parse_optional_fraction(
+            entry.get("min_length_fraction"),
+            field_name=f"levels[{idx}].min_length_fraction",
+        )
+        max_frac = _parse_optional_fraction(
+            entry.get("max_length_fraction"),
+            field_name=f"levels[{idx}].max_length_fraction",
+        )
+        if min_frac is not None and max_frac is not None and min_frac > max_frac:
+            raise ValueError(
+                f"levels[{idx}].min_length_fraction ({min_frac}) must be <= max_length_fraction ({max_frac})"
+            )
+        show_seq = _parse_show_sequence(
+            entry.get("show_sequence"),
+            field_name=f"levels[{idx}].show_sequence",
+        )
+        seq_thresh = entry.get("sequence_threshold_bp")
+        raw_trans = entry.get("show_translation")
+        if raw_trans is None and "show_protein" in entry:
+            raw_trans = entry.get("show_protein")
+        show_translation = bool(raw_trans) if raw_trans is not None else None
         max_chars = entry.get("max_label_chars")
         parsed.append(
             ZoomLevel(
@@ -51,8 +99,14 @@ def parse_levels(
                 label=str(entry.get("label", "")),
                 only_labels=only_labels,
                 drop_labels=drop_labels,
+                hide_labels=hide_labels,
+                min_length_fraction=min_frac,
+                max_length_fraction=max_frac,
                 max_label_chars=int(max_chars) if max_chars is not None else None,
                 show_coordinates=bool(entry.get("show_coordinates", True)),
+                show_sequence=show_seq,
+                sequence_threshold_bp=int(seq_thresh) if seq_thresh is not None else None,
+                show_translation=show_translation,
             )
         )
     return tuple(parsed)
@@ -67,8 +121,16 @@ def config_from_dict(data: Mapping[str, Any] | None) -> Config:
     only_labels = tuple(str(item) for item in only_raw) if only_raw is not None else None
     drop_raw = raw.get("drop_labels", ())
     drop_labels = tuple(str(item) for item in drop_raw)
+    hide_raw = raw.get("hide_labels", ())
+    hide_labels = tuple(str(item) for item in hide_raw)
     colors = {str(k): str(v) for k, v in dict(raw.get("colors", {})).items()}
     label_colors = {str(k): str(v) for k, v in dict(raw.get("label_colors", {})).items()}
+    show_seq_raw = _parse_show_sequence(raw.get("show_sequence"), field_name="show_sequence")
+    show_seq = "auto" if show_seq_raw is None else show_seq_raw
+    seq_thresh = raw.get("sequence_threshold_bp")
+    raw_trans = raw.get("show_translation")
+    if raw_trans is None and "show_protein" in raw:
+        raw_trans = raw.get("show_protein")
     return Config(
         title=str(raw.get("title", "")),
         levels=parse_levels(raw.get("levels")),
@@ -76,6 +138,15 @@ def config_from_dict(data: Mapping[str, Any] | None) -> Config:
         label_colors=label_colors,
         only_labels=only_labels,
         drop_labels=drop_labels,
+        hide_labels=hide_labels,
+        min_length_fraction=_parse_optional_fraction(
+            raw.get("min_length_fraction"),
+            field_name="min_length_fraction",
+        ),
+        max_length_fraction=_parse_optional_fraction(
+            raw.get("max_length_fraction"),
+            field_name="max_length_fraction",
+        ),
         width=float(raw.get("width", 16.0)),
         dpi=int(raw.get("dpi", 200)),
         font_size=float(raw.get("font_size", 8.5)),
@@ -84,6 +155,9 @@ def config_from_dict(data: Mapping[str, Any] | None) -> Config:
         show_legend=bool(raw.get("show_legend", True)),
         show_title=bool(raw.get("show_title", True)),
         drop_source=bool(raw.get("drop_source", True)),
+        show_sequence=show_seq,
+        sequence_threshold_bp=int(seq_thresh) if seq_thresh is not None else None,
+        show_translation=bool(raw_trans) if raw_trans is not None else None,
         raw=raw,
     )
 

@@ -2,9 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from featurezoom import (
+from locuslens import (
     Config,
     Feature,
+    FeatureCollection,
     PanelLayout,
     PlacedFeature,
     PlacedLabel,
@@ -12,7 +13,10 @@ from featurezoom import (
     ZoomLevel,
     assert_no_overlaps,
     features_from_genbank,
+    filter_features_for_level,
     layout_panel,
+    resolve_sequence_threshold_bp,
+    should_show_sequence,
     wrap_label,
 )
 
@@ -127,3 +131,69 @@ def test_assert_no_overlaps_detects_violations():
     )
     with pytest.raises(AssertionError, match="overlaps feature"):
         assert_no_overlaps(bad_cover)
+
+
+def test_per_level_hide_labels_and_length_fraction_filter():
+    features = features_from_genbank(DEMO_GB)
+    cfg = Config(width=16.0)
+
+    lvl_hidden = ZoomLevel(start=240, end=2560, label="hide_one", hide_labels=("lac operator",))
+    lvl_plain = ZoomLevel(start=240, end=2560, label="plain")
+
+    labels_hidden = {f.label for f in filter_features_for_level(features, cfg, lvl_hidden)}
+    labels_plain = {f.label for f in filter_features_for_level(features, cfg, lvl_plain)}
+    assert "lac operator" not in labels_hidden
+    assert "T7 promoter" in labels_hidden
+    # Other level unaffected
+    assert "lac operator" in labels_plain
+
+    # min_length_fraction drops tiny features on that level only
+    lvl_min = ZoomLevel(start=1, end=7267, label="filtered", min_length_fraction=0.05)
+    filtered = filter_features_for_level(features, cfg, lvl_min)
+    filtered_labels = {f.label for f in filtered}
+    assert "target_expression_cassette" in filtered_labels
+    assert "T7 promoter" not in filtered_labels  # 19/7267 < 0.05
+
+    # max_length_fraction drops spanning background features on that level only
+    lvl_max = ZoomLevel(start=1530, end=1620, label="linker", max_length_fraction=0.9)
+    linker_filtered = filter_features_for_level(features, cfg, lvl_max)
+    linker_labels = {f.label for f in linker_filtered}
+    assert "target_expression_cassette" not in linker_labels  # spans 100% of window
+    assert "10xHis" in linker_labels
+
+
+def test_sequence_auto_threshold_and_translation_layout():
+    features = features_from_genbank(DEMO_GB)
+    cfg = Config(width=16.0, show_sequence="auto")
+
+    # Auto threshold scales with plot width (14.9 * 60 = 894 bp)
+    lvl_big = ZoomLevel(start=1, end=7267, label="big")
+    lvl_small = ZoomLevel(start=1530, end=1620, label="small", show_translation=True)
+
+    thresh = resolve_sequence_threshold_bp(14.9, cfg, lvl_big)
+    assert thresh == round(14.9 * 60)
+    assert not should_show_sequence(cfg, lvl_big, 14.9, bool(features.sequence))
+    assert should_show_sequence(cfg, lvl_small, 14.9, bool(features.sequence))
+    assert not should_show_sequence(cfg, ZoomLevel(1530, 1620, show_sequence=False), 14.9, bool(features.sequence))
+    assert should_show_sequence(cfg, ZoomLevel(1, 1200, show_sequence=True), 14.9, bool(features.sequence))
+
+    big_layout = layout_panel(features, cfg, lvl_big, index=0, plot_width=14.9)
+    assert not big_layout.sequence_shown
+    assert big_layout.sequence_band_rect is None
+    assert_no_overlaps(big_layout)
+
+    small_layout = layout_panel(features, cfg, lvl_small, index=1, plot_width=14.9)
+    assert small_layout.sequence_shown
+    assert small_layout.sequence_mode == "aligned"
+    assert len(small_layout.sequence_slice) == 91
+    assert small_layout.sequence_band_rect is not None
+    assert len(small_layout.translation_tracks) >= 1
+    assert_no_overlaps(small_layout)
+
+    # Medium window triggers wrapped mode cleanly with no overlaps
+    lvl_med = ZoomLevel(start=240, end=600, label="medium", show_translation=True)
+    med_layout = layout_panel(features, cfg, lvl_med, index=2, plot_width=14.9)
+    assert med_layout.sequence_shown
+    assert med_layout.sequence_mode == "wrapped"
+    assert len(med_layout.sequence_lines) >= 2
+    assert_no_overlaps(med_layout)
