@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -258,6 +259,75 @@ def test_wrapped_sequence_lines_fit_panel_at_all_widths(width, start, end):
     assert_no_overlaps(layout)
 
 
+_WRAPPED_ROW_RE = re.compile(r"^(\s*\d[\d,]*)\s\s(\S+)\s\s(\d[\d,]*\s*)$")
+
+
+def _wrapped_table_rows(lines) -> list[tuple[str, str, str]]:
+    """Parse wrapped coordinate/sequence/coordinate rows (skipping label headers)."""
+    rows: list[tuple[str, str, str]] = []
+    for line in lines:
+        match = _WRAPPED_ROW_RE.match(line)
+        if match:
+            rows.append(match.groups())
+    return rows
+
+
+@pytest.mark.parametrize("width", [8.0, 12.0, 16.0])
+def test_wrapped_translation_rows_align_columns_with_dna_lines(width):
+    features = _wrapped_construct()
+    cfg = Config(width=width)
+    plot_width = width - 1.1
+    level = ZoomLevel(
+        start=353,
+        end=1012,
+        label="zoom",
+        show_sequence=True,
+        show_translation=True,
+    )
+    layout = layout_panel(features, cfg, level, index=0, plot_width=plot_width)
+    assert layout.sequence_mode == "wrapped"
+    assert layout.translation_tracks
+
+    dna_rows = _wrapped_table_rows(layout.sequence_lines)
+    assert dna_rows
+    dna_gutter = len(dna_rows[0][0])
+    dna_chunk_len = len(dna_rows[0][1])
+    dna_seq_start = dna_gutter + 2
+    dna_seq_end = dna_seq_start + dna_chunk_len
+    dna_right_start = dna_seq_end + 2
+    full_dna_len = len(layout.sequence_lines[0])
+
+    for track in layout.translation_tracks:
+        lines = track.wrapped_lines
+        assert len(lines) >= 2
+        header = lines[0]
+        assert "AA" in header and "–" in header
+        assert track.feature.label[:1] in header
+
+        rows = _wrapped_table_rows(lines[1:])
+        assert rows
+        for left, seg, right in rows:
+            # Left gutter (AA start index) aligns with the DNA bp coordinate gutter.
+            assert len(left) == dna_gutter
+            assert left.strip().isdigit()
+            # AA sequence occupies the same columns as the DNA sequence.
+            assert dna_seq_start == len(left) + 2
+            assert dna_seq_end - dna_seq_start >= len(seg)
+            # Right gutter (AA end index) starts right after the segment, matching DNA rows.
+            assert right.strip().isdigit()
+            line_len = len(left) + 2 + len(seg) + 2 + len(right)
+            assert line_len <= full_dna_len
+            # Full rows match the DNA row width exactly on both sides.
+            if len(seg) == dna_chunk_len:
+                assert dna_right_start == len(left) + 2 + len(seg) + 2
+                assert line_len == full_dna_len
+        assert all(
+            _SEQ_X0_IN + len(line) * _MONO_CHAR_W_IN <= plot_width - _SEQ_RIGHT_PAD_IN + 1e-9
+            for line in lines
+        )
+    assert_no_overlaps(layout)
+
+
 def test_wrapped_translation_line_with_long_label_stays_inside_panel():
     long_label = "target_expression_cassette_with_extra_long_descriptor"
     features = _wrapped_construct(label=long_label)
@@ -276,8 +346,12 @@ def test_wrapped_translation_line_with_long_label_stays_inside_panel():
     assert len(tracks[0].wrapped_lines) >= 2
 
     limit = plot_width - _SEQ_RIGHT_PAD_IN
+    header = tracks[0].wrapped_lines[0]
+    assert header.startswith(long_label)
+    assert "AA" in header
+    rows = _wrapped_table_rows(tracks[0].wrapped_lines[1:])
+    assert rows
     for line in tracks[0].wrapped_lines:
-        assert line.startswith(long_label)
         assert _SEQ_X0_IN + len(line) * _MONO_CHAR_W_IN <= limit + 1e-9
     assert_no_overlaps(layout)
 
@@ -298,8 +372,11 @@ def test_wrapped_translation_truncates_extreme_label_to_fit_panel():
     tracks = [t for t in layout.translation_tracks if t.feature.label == huge_label]
     assert tracks
     limit = plot_width - _SEQ_RIGHT_PAD_IN
+    header = tracks[0].wrapped_lines[0]
+    assert "…" in header
+    assert _SEQ_X0_IN + len(header) * _MONO_CHAR_W_IN <= limit + 1e-9
+    assert _wrapped_table_rows(tracks[0].wrapped_lines[1:])
     for line in tracks[0].wrapped_lines:
-        assert "…" in line
         assert _SEQ_X0_IN + len(line) * _MONO_CHAR_W_IN <= limit + 1e-9
     assert_no_overlaps(layout)
 

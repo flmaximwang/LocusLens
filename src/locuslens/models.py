@@ -195,7 +195,7 @@ class TranslationTrack:
     mode: str  # "aligned" or "wrapped"
     # Aligned entries: (codon_mid_bp, aa_char)
     aligned_residues: tuple[tuple[float, str], ...] = ()
-    # Wrapped lines: monospace text lines with AA index header
+    # Wrapped lines: monospace lines (CDS label header, then aligned AA-index rows)
     wrapped_lines: tuple[str, ...] = ()
     y_center: float = 0.0
     rect: Rect | None = None

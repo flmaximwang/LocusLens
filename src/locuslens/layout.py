@@ -24,7 +24,6 @@ _MONO_CHAR_WIDTH_FACTOR = 0.62  # conservative monospace advance in ems
 _SEQ_TEXT_X_IN = 0.08
 _SEQ_TEXT_RIGHT_PAD_IN = 0.08
 _COORD_FIELD_MIN_CHARS = 6
-_TRANS_MIN_AA_CHARS = 20
 _LINE_HEIGHT_FACTOR = 1.28
 _PT_PER_INCH = 72.0
 _AUTO_SEQ_BP_PER_INCH = 60.0
@@ -46,6 +45,20 @@ def _mono_line_chars_fit(plot_width: float) -> int:
     if usable <= 0.0:
         return 0
     return max(1, int(usable / _mono_char_width_in()))
+
+
+def _wrapped_coord_width(start_bp: int, end_bp: int) -> int:
+    """Shared gutter width (chars) for wrapped bp coordinates and AA indices."""
+    return max(
+        _COORD_FIELD_MIN_CHARS,
+        len(f"{start_bp:,}"),
+        len(f"{end_bp:,}"),
+    )
+
+
+def _wrapped_chunk_chars(max_line_chars: int, coord_width: int) -> int:
+    """Sequence columns per wrapped line, shared by DNA and AA rows."""
+    return max_line_chars - 2 * coord_width - 4
 
 
 def _norm_label(label: str) -> str:
@@ -274,6 +287,7 @@ def _translate_cds_for_level(
     level: ZoomLevel,
     mode: str,
     max_line_chars: int,
+    coord_width: int | None = None,
 ) -> tuple[tuple[tuple[float, str], ...], tuple[str, ...]]:
     """Compute aligned codon residues or wrapped AA lines for a CDS overlapping ``level``."""
     if not full_seq:
@@ -342,40 +356,56 @@ def _translate_cds_for_level(
     first_aa = ov_residues[0][0]
     sub_aa = "".join(ch for _, ch in ov_residues)
     last_aa = first_aa + len(sub_aa) - 1
-    aa_width = max(4, len(str(last_aa)))
-    fixed_chars = len(" AA ") + aa_width + 1 + aa_width + 2
-    label_budget = max_line_chars - fixed_chars - _TRANS_MIN_AA_CHARS
-    display_label = feat.label
-    if len(display_label) > label_budget:
-        if label_budget > 1:
-            display_label = display_label[: label_budget - 1] + "…"
-        elif label_budget == 1:
-            display_label = "…"
-        else:
-            display_label = ""
-    prefix_chars = len(display_label) + fixed_chars
-    chunk = max_line_chars - prefix_chars
+    gutter = coord_width if coord_width is not None else max(
+        _COORD_FIELD_MIN_CHARS,
+        len(str(first_aa)),
+        len(str(last_aa)),
+    )
+    chunk = _wrapped_chunk_chars(max_line_chars, gutter)
     if chunk < 1:
         return (), ()
-    lines: list[str] = []
+    lines: list[str] = [_wrapped_translation_header(feat.label, first_aa, last_aa, max_line_chars)]
     for offset in range(0, len(sub_aa), chunk):
         seg = sub_aa[offset : offset + chunk]
         a0 = first_aa + offset
         a1 = a0 + len(seg) - 1
-        lines.append(f"{display_label} AA {a0:>{aa_width}}–{a1:<{aa_width}}  {seg}")
+        # Mirror the DNA coordinate layout: AA start index | sequence | AA end index.
+        lines.append(f"{a0:>{gutter}}  {seg}  {a1:<{gutter}}")
     return (), tuple(lines)
 
 
-def _wrap_dna_lines(seq_slice: str, start_bp: int, max_line_chars: int) -> tuple[str, ...]:
+def _wrapped_translation_header(
+    label: str,
+    first_aa: int,
+    last_aa: int,
+    max_line_chars: int,
+) -> str:
+    """Header line naming the CDS label and the AA span shown in the wrapped track."""
+    if max_line_chars <= 0:
+        return ""
+    range_text = f"AA {first_aa}–{last_aa}"
+    if len(range_text) >= max_line_chars:
+        return range_text[:max_line_chars]
+    label_budget = max_line_chars - len(range_text) - 1
+    display_label = label.strip()
+    if len(display_label) > label_budget:
+        display_label = display_label[: label_budget - 1] + "…" if label_budget > 1 else ""
+    if not display_label:
+        return range_text
+    return f"{display_label} {range_text}"
+
+
+def _wrap_dna_lines(
+    seq_slice: str,
+    start_bp: int,
+    max_line_chars: int,
+    coord_width: int | None = None,
+) -> tuple[str, ...]:
     if not seq_slice or max_line_chars <= 0:
         return ()
     end_bp = start_bp + len(seq_slice) - 1
-    coord_width = max(
-        _COORD_FIELD_MIN_CHARS,
-        len(f"{start_bp:,}"),
-        len(f"{end_bp:,}"),
-    )
-    chunk = max_line_chars - 2 * coord_width - 4
+    gutter = coord_width if coord_width is not None else _wrapped_coord_width(start_bp, end_bp)
+    chunk = _wrapped_chunk_chars(max_line_chars, gutter)
     if chunk < 1:
         return ()
     lines: list[str] = []
@@ -383,7 +413,7 @@ def _wrap_dna_lines(seq_slice: str, start_bp: int, max_line_chars: int) -> tuple
         seg = seq_slice[offset : offset + chunk]
         p0 = start_bp + offset
         p1 = p0 + len(seg) - 1
-        lines.append(f"{p0:>{coord_width},}  {seg}  {p1:<{coord_width},}")
+        lines.append(f"{p0:>{gutter},}  {seg}  {p1:<{gutter},}")
     return tuple(lines)
 
 
@@ -624,9 +654,16 @@ def layout_panel(
         bp_width_in = plot_width / span
         seq_mode = "aligned" if bp_width_in >= _ALIGNED_MIN_BP_WIDTH_IN else "wrapped"
         mono_chars_fit = _mono_line_chars_fit(plot_width)
+        dna_end_bp = level.start + max(0, len(seq_slice) - 1)
+        coord_width = _wrapped_coord_width(level.start, dna_end_bp)
 
         if seq_mode == "wrapped":
-            seq_lines = _wrap_dna_lines(seq_slice, level.start, mono_chars_fit)
+            seq_lines = _wrap_dna_lines(
+                seq_slice,
+                level.start,
+                mono_chars_fit,
+                coord_width=coord_width,
+            )
             seq_band_h += seq_top_pad + len(seq_lines) * wrap_line_h
         else:
             seq_band_h += seq_top_pad + nt_row_h
@@ -638,7 +675,12 @@ def layout_panel(
             cds_feats.sort(key=lambda f: (f.start, f.label))
             for cds in cds_feats:
                 aligned_res, wrapped_lines = _translate_cds_for_level(
-                    cds, full_seq, level, seq_mode, mono_chars_fit
+                    cds,
+                    full_seq,
+                    level,
+                    seq_mode,
+                    mono_chars_fit,
+                    coord_width=coord_width,
                 )
                 if aligned_res or wrapped_lines:
                     cds_color = resolve_feature_color(
